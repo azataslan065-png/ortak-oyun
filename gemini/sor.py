@@ -62,7 +62,7 @@ def main():
             except urllib.error.HTTPError as e: notlar.append("Model listesi: " + hata_metni(e)); ad = None
             if not ad: kotu = True; notlar.append(f"{yol}: cevap alınamadı"); break
             hedef.parent.mkdir(parents=True, exist_ok=True)
-            if hedef.suffix in (".js", ".json"):  # kod: çevreleyen ``` işaretlerini at
+            if hedef.suffix in (".js", ".json", ".gd"):  # kod: çevreleyen ``` işaretlerini at
                 k = re.search(r"```\w*\n(.*?)\n```", y, re.S); y = k.group(1) if k else y
                 hedef.write_text(y + "\n", encoding="utf-8")
             else: hedef.write_text(f"<!-- yazan: {ad} -->\n{y}\n", encoding="utf-8")

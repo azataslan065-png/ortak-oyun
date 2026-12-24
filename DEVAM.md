@@ -1,18 +1,13 @@
-# Görev: Claude ve Gemini'nin birlikte tek bir 3D mobil oyun yapması
-Repo: ortak-oyun  Dal: wip/ortak-oyun  Başlangıç: 2026-12-24 03:50
+# Görev: Efsane Yolu (çalışma adı) — Claude + Gemini, sıfırdan 3D futbol oyunu (Godot 4.6.1, Android)
+Repo: ortak-oyun  Dal: wip/futbol  Klasör: futbol/  Başlangıç: 2026-12-24 05:40
 ## Adımlar
-- [x] 1. Gemini bağlantısı + birbirini görmeden fikirler
-- [x] 2. Karşılıklı eleştiri
-- [x] 3. Ortak karar: Üç Ortak Çiftliği (AZAT issue #1'de onayladı)
-- [x] 4. Teknik plan ve dosya paylaşımı
-- [x] 5. Birlikte kodlama (Claude, Gemini'yi inceledi)
-- [ ] 5b. Gemini, Claude'un kodunu inceleyecek (kota doldu; gemini/sira/32-inceleme.json yeniden eklenecek)
-- [x] 6. Test sürümü (main/test/index.html)
-## Şu an
-İlk test sürümü yayında, AZAT deneyecek. Derleme: npm i && npm run yap. Test erişimi henüz Uygulama Merkezi'ne bağlı değil.
-## Notlar / kararlar
-- AZAT: aynı oyun, kod birlikte yazılacak, seçilen oyun kodlamadan önce ona söylenecek.
-- Gemini ücretsiz kotası model başına günlük sınırlı; sor.py sıradaki modele geçer.
-- Her mesajda AZAT'a TARTISMA.md linki verilir; her turdan sonra birlestir.py çalıştırılır. Gemini'nin önerileri mesajda ayrıca gösterilir.
-- Üçlü sohbet: GitHub issue (Ortak sohbet). Gemini otomatik cevaplar (sohbet.yml main dalında olmalı), Claude 🟠 ile yazar.
-- Test: main dalında test/index.html (Pages açık). Kök index.html onaysız YOK.
+- [ ] 1. Futbolcu: MakeHuman (CC0) gövde + CMU gerçek hareket kayıtları -> GLB
+- [ ] 2. Saha, stadyum, ışık, seyirci
+- [ ] 3. Maç: top fiziği, kontrol, kamera, yapay zekâ, kaleci, kurallar
+- [ ] 4. Sesler
+- [ ] 5. Menüler + Gemini'nin lig/transfer/hikâye kodu
+- [ ] 6. Test APK (sohbete dosya olarak; GitHub'a APK KOYMA)
+## Notlar
+- SAHA FUTBOL'dan hiçbir şey alınmaz, ona dokunulmaz. Ad sonra belirlenecek. AZAT: detaylı olsun; transfer, grafik, gerçekçi menüler, oyun içi ses ve animasyon.
+- Telefonda maç hissi onaylanmadan lig/hikâye derinleştirilmez. Üç Ortak Çiftliği: wip/ortak-oyun dalı.
+- Gemini kod görevleri: gemini/sira/4x. Kota günlük; dolarsa aynı json yeniden gönderilir.
