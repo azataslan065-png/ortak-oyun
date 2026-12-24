@@ -1,0 +1,44 @@
+--- ../repo/kaynak/src/human.js	2026-12-24 05:48:52.046479222 +0300
++++ src/human.js	2026-12-24 05:49:51.764588861 +0300
+@@ -179,9 +179,9 @@
+ export async function buildHuman(p,{fast=false,prev=null,progress=()=>{}}={}){
+   progress('Vücut şekli hesaplanıyor',.08);const L=fast?0:QL[p.quality],P=shape(p),nv=PK.nv,meshes=[];
+   const T=TOPD[p.top]||TOPD.tisort,Bt=BOTD[p.bottom]||BOTD.kot;const shoe=p.shoe!=='yalin',shT=p.shoe==='bot'?-.60:-.725;const tf=region.top(T),bf=region.bot(Bt.skirt?{len:Math.max(Bt.skirt,-.02),waist:Bt.waist}:Bt),sf=region.low(shT);
+-  const {arm,B}=feats(),F=PK.get('f_body'),hid=i=>tf(i,B,arm)>.016||bf(i,B,arm)>.016||(shoe&&sf(i,B,arm)>.02);const vis=new Uint8Array(nv);
++  const cf=p.coc?region.low(-.435):null;const {arm,B}=feats(),F=PK.get('f_body'),hid=i=>tf(i,B,arm)>.016||bf(i,B,arm)>.016||(shoe&&sf(i,B,arm)>.02)||(cf&&cf(i,B,arm)>.016);const vis=new Uint8Array(nv);
+   for(let f=0;f<F.length;f+=4){let any=false;for(let c=0;c<4;c++)if(!hid(F[f+c]))any=true;if(any)for(let c=0;c<4;c++)vis[F[f+c]]=1}
+-  const tb=part(`body:${p.top}:${p.bottom}:${p.shoe}`,'body',i=>vis[i]?1:-1,L,false);const X=new Float32Array(tb.n*3);gather(tb,P,X);
++  const tb=part(`body:${p.top}:${p.bottom}:${p.shoe}:${p.coc?1:0}`,'body',i=>vis[i]?1:-1,L,false);const X=new Float32Array(tb.n*3);gather(tb,P,X);
+   const add=(name,label,geo,mat,extra={})=>{meshes.push({name,label,geo,mat,...extra})};
+   let ground=1e9;for(let i=1;i<13380*3;i+=3)ground=Math.min(ground,P[i]);
+   add('Govde','Cilt',toGeo(tb,X),'skin');await tick();
+@@ -189,6 +189,7 @@
+   const tt=part('top:'+p.top,'tights',tf,L,true);add('Ust','Üst giysi',toGeo(tt,garment(tt,P,T)),'top');
+   if(Bt.skirt){const ts=part('sk:'+p.bottom,'skirt',(i,B)=>B[i*3+1]-Bt.skirt,L,true);add('Alt','Alt giysi',toGeo(ts,garment(ts,P,Bt)),'bottom')}
+   else{const ts=part('bt:'+p.bottom,'tights',bf,L,true);add('Alt','Alt giysi',toGeo(ts,garment(ts,P,Bt)),'bottom')}
++  if(cf){const ts=part('coc','tights',cf,L,true);add('Tozluk','Tozluk',toGeo(ts,garment(ts,P,{th:.0045,lo:.1})),'coc')}
+   if(shoe){const ts=part('sh:'+p.shoe,'tights',sf,L,true);add('Ayakkabi','Ayakkabı',toGeo(ts,garment(ts,P,{th:p.shoe==='bot'?.011:.008,lo:.6,shoe:1},ground)),'shoe');ground-=.022}
+   await tick();progress('Göz, diş ve saç',.4);
+   add('Goz','Göz',eyeGeo(P),'eye');for(const[g,n,m]of[['teeth','Dis','teeth'],['tongue','Dil','tongue']]){const t=part(g,g,null,0,false);const Y=new Float32Array(t.n*3);gather(t,P,Y);add(n,{teeth:'Diş',tongue:'Dil',lash:'Kirpik'}[g],toGeo(t,Y),m)}
+@@ -202,18 +203,18 @@
+     const s=new THREE.SkinnedMesh(m.geo,mats[m.mat]);s.name=m.name;s.userData.label=m.label;s.castShadow=s.receiveShadow=true;s.frustumCulled=false;g.add(s);s.bind(skeleton,new THREE.Matrix4())}
+   progress('Hazır',1);g.userData={rig:'human',params:p,mats,sig:mats.sig,skeleton};return g}
+ const tick=()=>new Promise(r=>setTimeout(r));
+-function sigs(p){const h=p.hair==='kel'?'k':1;return{skin:JSON.stringify([p.skin,p.red,p.freck,p.vein,p.lip,p.lipK,p.hairC,p.brow>.05,p.beard,p.hair,p.age>17?p.age:17,p.sex>.4,p.tex,p.seed,p.top,p.bottom,p.shoe]),top:JSON.stringify([p.top,p.topC,p.topC2,p.topM,p.tex,p.seed]),bottom:JSON.stringify([p.bottom,p.bottomC,p.bottomM,p.tex,p.seed]),shoe:JSON.stringify([p.shoe,p.shoeC,p.shoeC2,p.tex])}}
++function sigs(p){const h=p.hair==='kel'?'k':1;return{coc:JSON.stringify([p.cocC,p.tex]),skin:JSON.stringify([p.skin,p.red,p.freck,p.vein,p.lip,p.lipK,p.hairC,p.brow>.05,p.beard,p.hair,p.age>17?p.age:17,p.sex>.4,p.tex,p.seed,p.top,p.bottom,p.shoe]),top:JSON.stringify([p.top,p.topC,p.topC2,p.topM,p.tex,p.seed]),bottom:JSON.stringify([p.bottom,p.bottomC,p.bottomM,p.tex,p.seed]),shoe:JSON.stringify([p.shoe,p.shoeC,p.shoeC2,p.tex])}}
+ async function materials(p,meshes,{fast,prev,progress}){
+   const old=prev?.userData?.mats,os=old?.sig||{},S=sigs(p),M={sig:{}},find=m=>meshes.find(x=>x.mat===m)?.geo;
+   const mk=async(k,opt,extra)=>{const g=find(k);if(!g)return;if(old?.[k]&&(fast||os[k]===S[k])){M[k]=old[k];M.sig[k]=os[k];return}
+-    const t=await bake(g,opt);const m=new THREE.MeshPhysicalMaterial({map:t.map,normalMap:t.normal,normalScale:new THREE.Vector2(1,-1),roughnessMap:t.orm,metalnessMap:t.orm,aoMap:t.orm,roughness:1,metalness:1,...extra});m.name={skin:'Cilt',top:'Ust_Giysi',bottom:'Alt_Giysi',shoe:'Ayakkabi'}[k];m.userData.height=t.height;M[k]=m;M.sig[k]=S[k]};
++    const t=await bake(g,opt);const m=new THREE.MeshPhysicalMaterial({map:t.map,normalMap:t.normal,normalScale:new THREE.Vector2(1,-1),roughnessMap:t.orm,metalnessMap:t.orm,aoMap:t.orm,roughness:1,metalness:1,...extra});m.name={skin:'Cilt',top:'Ust_Giysi',bottom:'Alt_Giysi',shoe:'Ayakkabi',coc:'Tozluk'}[k];m.userData.height=t.height;M[k]=m;M.sig[k]=S[k]};
+   const sc=skinColor(p.skin);progress('Cilt dokusu pişiriliyor',.5);const bg={yok:0,kirli:.42,kisa:.5,uzun:.6,biyik:0,keci:.08}[p.beard]*(p.sex>.4&&p.age>17?1:0);
+   const hsc={kel:0,kazinmis:.72,kisa:.95,yana:.95,dik:.95,kivircik:.98,kut:.98,uzun:.98,atkuyrugu:.98}[p.hair];
+   await mk('skin',{type:'skin',size:p.tex,mpu:1.62,ns:1.15,height:true,u:{c1:[sc.r,sc.g,sc.b],lipC:srgb(p.lip).map((x,i)=>x*.6+[sc.r,sc.g,sc.b][i]*.4),lipK:p.lipK,age:Math.max(0,(p.age-22)/68),red:p.red*(1-p.skin*.6),freck:p.freck,vein:p.vein,hairC:srgb(p.hairC),beard:bg,brow:p.brow*.35,scalp:hsc,seed:p.seed}},{specularIntensity:.75,sheen:.15,sheenRoughness:.5,sheenColor:new THREE.Color(.5,.2,.12)});
+   progress('Kumaş dokuları pişiriliyor',.72);const gs=Math.min(p.tex,4096);
+   await mk('top',{type:'cloth',size:gs,mpu:1.25,height:true,u:{c1:srgb(p.topC),c2:srgb(p.topC2),kind:MATS[p.topM],seed:p.seed,wear:p.top==='atlet'?.6:1}},{side:THREE.DoubleSide});
+   await mk('bottom',{type:'cloth',size:gs,mpu:1.4,height:true,u:{c1:srgb(p.bottomC),c2:srgb(p.topC2),kind:MATS[p.bottomM],seed:p.seed+4,wear:p.bottom==='tayt'?.25:1.1}},{side:THREE.DoubleSide});
+-  const sg=find('shoe');let my=9;if(sg){const a=sg.attributes.position.array;for(let i=1;i<a.length;i+=3)my=Math.min(my,a[i])}
++  await mk('coc',{type:'cloth',size:Math.min(gs,1024),mpu:.8,height:true,u:{c1:srgb(p.cocC||'#ffffff'),c2:srgb(p.topC2),kind:2,seed:p.seed+9,wear:.2}},{side:THREE.DoubleSide});const sg=find('shoe');let my=9;if(sg){const a=sg.attributes.position.array;for(let i=1;i<a.length;i+=3)my=Math.min(my,a[i])}
+   await mk('shoe',{type:'cloth',size:Math.min(gs,2048),mpu:.55,height:true,u:{c1:srgb(p.shoeC),c2:srgb(p.shoeC2),kind:6,seed:2,wear:.35,scl:my+.024}},{side:THREE.DoubleSide});
+   const eye=new THREE.MeshPhysicalMaterial({map:eyeTex(p.eye),roughness:.12,clearcoat:1,clearcoatRoughness:.03});eye.name='Goz';M.eye=eye;
+   M.teeth=Object.assign(new THREE.MeshPhysicalMaterial({color:'#e9e0cf',roughness:.25,clearcoat:.5}),{name:'Dis'});M.tongue=Object.assign(new THREE.MeshStandardMaterial({color:'#9c4a46',roughness:.45}),{name:'Dil'});M.lash=Object.assign(new THREE.MeshStandardMaterial({color:'#0d0907',roughness:.8,side:THREE.DoubleSide}),{name:'Kirpik'});
