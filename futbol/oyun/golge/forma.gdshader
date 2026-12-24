@@ -28,7 +28,7 @@ void fragment(){
 		if(desen==3) a=mix(renk1,renk2,smoothstep(0.0,0.02,0.05-abs(yer.x*0.8+(yer.y-1.25))));
 		if(arka>0.5){ a=mix(a, renk1, step(length((yer-vec2(0.0,1.24))/vec2(0.16,0.17)),1.0)*float(desen>0)); a=mix(a,yazi,sayi(vec2(-yer.x,yer.y-1.24),0.25)); }
 		else a=mix(a,yazi,sayi(vec2(yer.x+0.085,yer.y-1.335),0.07));
-	} else if(bolge.r>0.5){ a=sort_renk; b=mix(sort_renk,renk1,0.8); }
+	} else if(bolge.r>0.5){ a=sort_renk; b=sort_renk; }
 	else if(bolge.r>0.16){ a=corap_renk; b=renk2; a=mix(a,b,step(0.425,yer.y)); }
 	else { a=krampon; b=krampon2; }
 	ALBEDO=mix(a,b,k)*isik; NORMAL_MAP=texture(kabarti,UV).rgb; NORMAL_MAP_DEPTH=0.7; ROUGHNESS=bolge.r<0.16?0.45:0.82; SPECULAR=0.35;
