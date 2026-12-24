@@ -9,6 +9,7 @@ func _ready() -> void:
 	for x: Node3D in [halka, pasok, ok_]: x.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	ui = CanvasLayer.new(); add_child(ui); hud = Hud.new(); ui.add_child(hud); hud.visible = false; menu = Menu.new(); ui.add_child(menu)
 	menu.basla.connect(_basla); menu.vitrin.connect(_vitrin); menu.devam.connect(_devam); menu.cik.connect(_cik); menu.ikinci.connect(_ikinci); hud.duraklat.connect(_dur); _stad(0, 1); menu.ana(); Ses.tribun(-26.0)
+	if "--yuz" in OS.get_cmdline_user_args(): _yuz()
 	if "--deneme" in OS.get_cmdline_user_args(): _deneme()
 func _isaret(a: float, b: float, c: Color) -> MeshInstance3D:
 	var t := TorusMesh.new(); t.inner_radius = a; t.outer_radius = b; t.rings = 32; t.ring_segments = 4; var i := MeshInstance3D.new(); i.mesh = t; i.scale.y = 0.12; var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.albedo_color = c; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; i.material_override = m; i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(i); i.visible = false; return i
@@ -88,8 +89,20 @@ func _deneme() -> void:
 	mac._duran_kur("korner", 0, Vector3(52.2 * mac.yonu[0], 0, 33.7)); 
 	for f: int in 200: mac._physics_process(1.0 / 60.0)
 	await _bekle(40); await _cek("m6_korner"); mac.insan = 0
+	# kaleci dalışı
+	mac.durum = "oyun"; mac.duran = {}; mac.sahip = null; mac.bekleyen = {}; mac.son = mac.t[0][9]; mac.sut_no += 1; mac.top.position = Vector3(36.0 * mac.yonu[0], 0.2, 2.0); mac.top.hiz = Vector3(24.0 * mac.yonu[0], 3.2, 3.4); mac.t[1][0].position = Vector3(51.3 * mac.yonu[0], 0, 0.3); mac.t[1][0].durum = ""
+	for f: int in 32:
+		mac._physics_process(1.0 / 60.0); mac._process(1.0 / 60.0)
+	set_process(false); set_physics_process(false); mac.set_physics_process(false); mac.set_process(false)
+	kam.fov = 30.0; kam.position = Vector3(38.0 * mac.yonu[0], 2.4, 4.5); kam.look_at(Vector3(52.0 * mac.yonu[0], 1.1, 0.8)); hud.visible = false; await _bekle(3); await _cek("m6b_dalis"); hud.visible = true; set_process(true); mac.set_physics_process(true); mac.set_process(true)
 	mac.durum = "oyun"; mac.duran = {}; mac.top.position = Vector3(50.0 * mac.yonu[0], 0.8, 1.5); mac.top.hiz = Vector3(22.0 * mac.yonu[0], 0, 2.0); mac.sahip = null; mac.son = mac.t[0][9]; mac.kl_karar = [mac.sut_no, mac.sut_no]; mac.t[1][0].position.z = -4.0
 	for f: int in 12: mac._physics_process(1.0 / 60.0)
 	await _bekle(6); await _cek("m7_gol")
 	for f: int in 210: mac._physics_process(1.0 / 60.0)
 	await _bekle(40); await _cek("m8_sevinc"); menu.ozet(mac, true); hud.visible = false; await _bekle(3); await _cek("m9_ozet"); get_tree().quit()
+
+func _yuz() -> void:
+	await _bekle(8)
+	set_process(false); kam.fov = 16.0; kam.position = Vector3(0.75, 1.72, 2.6); kam.look_at(Vector3(1.05, 1.62, 0)); menu.visible = false
+	await _bekle(3)
+	await _cek("yakin"); get_tree().quit()

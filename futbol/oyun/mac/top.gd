@@ -12,11 +12,14 @@ var direk_an: float = 0.0
 var ag_vurus: Vector3 = Vector3.INF
 var gorsel: Node3D
 func _ready() -> void:
-	gorsel = (load("res://varlik/top.glb") as PackedScene).instantiate() as Node3D
-	add_child(gorsel); gorsel.scale = Vector3.ONE * 1.42
-	for m: Node in gorsel.find_children("*", "MeshInstance3D", true, false):
-		var e: BaseMaterial3D = (m as MeshInstance3D).mesh.surface_get_material(0) as BaseMaterial3D
-		e.metallic = 0.0; e.metallic_texture = null; e.roughness = 0.5; e.roughness_texture = null; e.albedo_color = Color(1.9, 1.9, 1.9); e.emission_enabled = true; e.emission = Color(1, 1, 1); e.emission_texture = e.albedo_texture; e.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY; e.emission_energy_multiplier = 0.55; (m as MeshInstance3D).lod_bias = 4.0
+	gorsel = Node3D.new(); add_child(gorsel); gorsel.scale = Vector3.ONE * 1.42
+	var sah: Node = (load("res://varlik/top.glb") as PackedScene).instantiate()
+	var kay: MeshInstance3D = sah.find_children("*", "MeshInstance3D", true, false)[0] ## dosyada birkaç top var, ilki kullanılır
+	var k: AABB = kay.mesh.get_aabb(); var r0: float = k.size.x * 0.5
+	var g := MeshInstance3D.new(); g.mesh = kay.mesh; g.scale = Vector3.ONE * (R / r0); g.position = -k.get_center() * (R / r0); g.lod_bias = 4.0; gorsel.add_child(g)
+	var e: BaseMaterial3D = kay.mesh.surface_get_material(0) as BaseMaterial3D
+	e.metallic = 0.0; e.metallic_texture = null; e.roughness = 0.5; e.roughness_texture = null; e.albedo_color = Color(1.7, 1.7, 1.7); e.emission_enabled = true; e.emission = Color(1, 1, 1); e.emission_texture = e.albedo_texture; e.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY; e.emission_energy_multiplier = 0.45
+	sah.free()
 	position.y = R
 func adim(dt: float) -> void:
 	direk_an = maxf(0.0, direk_an - dt)

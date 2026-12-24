@@ -25,7 +25,7 @@ func _isik() -> void:
 	var e := Environment.new(); var sk := ProceduralSkyMaterial.new()
 	sk.sky_top_color = Color("16263f"); sk.sky_horizon_color = Color("7d7f92"); sk.ground_horizon_color = Color("5d6270"); sk.ground_bottom_color = Color("20262c"); sk.sky_curve = 0.12; sk.sun_angle_max = 0.0
 	var s := Sky.new(); s.sky_material = sk; s.radiance_size = Sky.RADIANCE_SIZE_64
-	e.background_mode = Environment.BG_SKY; e.sky = s; e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("c9d6ea"); e.ambient_light_energy = 0.5
+	e.background_mode = Environment.BG_SKY; e.sky = s; e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("dcdde0"); e.ambient_light_energy = 0.5
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES; e.tonemap_exposure = 1.0; e.tonemap_white = 5.0
 	e.glow_enabled = true; e.glow_intensity = 0.35; e.glow_bloom = 0.02; e.glow_hdr_threshold = 1.15
 	e.fog_enabled = true; e.fog_light_color = Color("6d7890"); e.fog_density = 0.0011; e.fog_sky_affect = 0.0

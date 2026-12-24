@@ -70,6 +70,7 @@ func kur(model: int, formalar: Dictionary, numara: int, boy: float) -> void:
 			sm.set_shader_parameter("numara", numara); mi.material_override = sm
 		else:
 			e.roughness = 0.12 if mi.name.begins_with("Goz") else (0.55 if mi.name.begins_with("Ten") else 0.8); e.metallic = 0.0
+			if mi.name.begins_with("Ten"): e.albedo_color = Color(1.16, 1.02, 0.93)
 			if mi.name.begins_with("Goz"): mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_agac_kur()
 
