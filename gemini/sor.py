@@ -6,10 +6,11 @@ API = "https://generativelanguage.googleapis.com/v1beta/"
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 DURUM = pathlib.Path("gemini/durum.md")
 
+BEKLE = 400
 def cagir(yol, veri=None):
     r = urllib.request.Request(API + yol, data=json.dumps(veri).encode() if veri else None,
         headers={"x-goog-api-key": KEY, "Content-Type": "application/json"})
-    with urllib.request.urlopen(r, timeout=400) as c:
+    with urllib.request.urlopen(r, timeout=BEKLE) as c:
         return json.load(c)
 
 def hata_metni(e):
@@ -28,8 +29,10 @@ def modeller():
         out.append(("lite" not in ad, float(s.group(1)) if s else 0, "flash" not in ad, ad))
     return [x[-1] for x in sorted(out, reverse=True)]
 
-def sor(metin, notlar):
-    for ad in modeller()[:10]:
+def sor(metin, notlar, hizli=False):
+    liste = modeller()
+    if hizli: liste = [m for m in liste if "flash" in m] + [m for m in liste if "flash" not in m]
+    for ad in liste[:10]:
         for deneme in range(2):
             try:
                 c = cagir(f"models/{ad}:generateContent",
