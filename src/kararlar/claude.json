@@ -1,0 +1,156 @@
+[
+ {
+  "ekim": {
+   "bugday": 1,
+   "domates": 0,
+   "misir": 0,
+   "aycicegi": 0
+  },
+  "yatirim": "su",
+  "yardim": 0.5,
+  "soz": "Günaydın! Önce buğdayla sağlam başlıyorum, kasayı doldurup rahatlayalım."
+ },
+ {
+  "ekim": {
+   "bugday": 0.8,
+   "domates": 0.2,
+   "misir": 0,
+   "aycicegi": 0
+  },
+  "yatirim": "su",
+  "yardim": 0.5,
+  "soz": "Kuyu işini erken çözelim, suya giderken çok vakit kaybediyoruz."
+ },
+ {
+  "ekim": {
+   "bugday": 0.6,
+   "domates": 0.4,
+   "misir": 0,
+   "aycicegi": 0
+  },
+  "yatirim": "tarla",
+  "yardim": 0.5,
+  "soz": "Ambarda her üründen biraz olsun, siparişler bizi boş yakalamasın."
+ },
+ {
+  "ekim": {
+   "bugday": 0.4,
+   "domates": 0.5,
+   "misir": 0.1,
+   "aycicegi": 0
+  },
+  "yatirim": "tarla",
+  "yardim": 0.5,
+  "soz": "Bugün tarlaları büyütmeyi konuşalım mı? Hesabını yaptım, çabuk çıkarır."
+ },
+ {
+  "ekim": {
+   "bugday": 0.4,
+   "domates": 0.3,
+   "misir": 0.3,
+   "aycicegi": 0
+  },
+  "yatirim": "ambar",
+  "yardim": 0.6,
+  "soz": "Tarla büyüyünce ambar dar gelecek, sırada o var bence."
+ },
+ {
+  "ekim": {
+   "bugday": 0.3,
+   "domates": 0.3,
+   "misir": 0.4,
+   "aycicegi": 0
+  },
+  "yatirim": "ev",
+  "yardim": 0.6,
+  "soz": "Kulübe akıtıyor! Bir çatı hepimizin hakkı."
+ },
+ {
+  "ekim": {
+   "bugday": 0.5,
+   "domates": 0.2,
+   "misir": 0.3,
+   "aycicegi": 0
+  },
+  "yatirim": "degirmen",
+  "yardim": 0.6,
+  "soz": "Değirmen kurarsak buğdayım una döner. Biraz sabır, değecek."
+ },
+ {
+  "ekim": {
+   "bugday": 0.6,
+   "domates": 0.1,
+   "misir": 0.3,
+   "aycicegi": 0
+  },
+  "yatirim": "degirmen",
+  "yardim": 0.6,
+  "soz": "Bugün buğdaya ağırlık verdim, değirmenin taşı boş dönmesin."
+ },
+ {
+  "ekim": {
+   "bugday": 0.3,
+   "domates": 0.2,
+   "misir": 0.3,
+   "aycicegi": 0.2
+  },
+  "yatirim": "su",
+  "yardim": 0.6,
+  "soz": "Kanal açılırsa kova taşımak tarih olur. Belim de sevinir."
+ },
+ {
+  "ekim": {
+   "bugday": 0.3,
+   "domates": 0.2,
+   "misir": 0.2,
+   "aycicegi": 0.3
+  },
+  "yatirim": "tarla",
+  "yardim": 0.6,
+  "soz": "Ayçiçeği denemesi yapıyorum, Gemini'den öğrendim, ona söyleme."
+ },
+ {
+  "ekim": {
+   "bugday": 0.4,
+   "domates": 0.2,
+   "misir": 0.2,
+   "aycicegi": 0.2
+  },
+  "yatirim": "ev",
+  "yardim": 0.7,
+  "soz": "Vadi yeşeriyor, fark ettin mi? İlk günü hatırlıyorum da."
+ },
+ {
+  "ekim": {
+   "bugday": 0.3,
+   "domates": 0.3,
+   "misir": 0.2,
+   "aycicegi": 0.2
+  },
+  "yatirim": "ambar",
+  "yardim": 0.7,
+  "soz": "Bugün senin tarlana da göz kulak olurum, rahat ol."
+ },
+ {
+  "ekim": {
+   "bugday": 0.3,
+   "domates": 0.2,
+   "misir": 0.2,
+   "aycicegi": 0.3
+  },
+  "yatirim": "degirmen",
+  "yardim": 0.7,
+  "soz": "Stoklar iyi durumda. Büyük siparişleri kaçırmayalım."
+ },
+ {
+  "ekim": {
+   "bugday": 0.3,
+   "domates": 0.2,
+   "misir": 0.2,
+   "aycicegi": 0.3
+  },
+  "yatirim": "ev",
+  "yardim": 0.8,
+  "soz": "Konağa az kaldı ortağım. Birlikte iyi iş çıkardık."
+ }
+]
