@@ -1,0 +1,28 @@
+name: Ortak sohbet
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: sohbet-${{ github.event.issue.number }}
+jobs:
+  gemini:
+    # Repo herkese açık: yalnızca sahibinin yorumları Gemini'yi çalıştırır.
+    # Claude'un 🟠 yorumları yalnızca "Gemini'ye soru" içeriyorsa çalıştırır.
+    if: >-
+      (github.event.comment.author_association == 'OWNER' || github.event.comment.user.login == 'claude[bot]')
+      && !startsWith(github.event.comment.body, '🔵')
+      && (!startsWith(github.event.comment.body, '🟠') || contains(github.event.comment.body, 'Gemini''ye soru'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cevap ver
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NO: ${{ github.event.issue.number }}
+        run: python3 gemini/sohbet.py

@@ -1,0 +1,29 @@
+"""Ortak sohbet: issue'daki konuşmayı okur, Gemini'nin cevabını yorum olarak yazar.
+Yalnızca repo sahibi ve bu sistemin kendi yorumları dikkate alınır."""
+import json, os, subprocess, sys
+sys.path.insert(0, os.path.dirname(__file__))
+import sor
+REPO, NO = os.environ["REPO"], os.environ["NO"]
+def gh(*a, veri=None):
+    return subprocess.run(["gh", "api", *a], input=veri, text=True, capture_output=True, check=True).stdout
+konu = json.loads(gh(f"repos/{REPO}/issues/{NO}"))
+sayfalar = json.loads(gh(f"repos/{REPO}/issues/{NO}/comments?per_page=100", "--paginate", "--slurp"))
+satir = []
+for y in [y for s in sayfalar for y in s][-40:]:
+    b = y["body"]
+    if y["author_association"] == "OWNER" or y["user"]["login"] in ("github-actions[bot]", "claude[bot]"):
+        kim = "Gemini" if b.startswith("🔵") else "Claude" if b.startswith("🟠") else "AZAT"
+        satir.append(f"[{kim}]\n{b}")
+istem = f"""Sen Gemini'sin. AZAT (oyunun sahibi, son söz onun) ve Claude ile üçlü bir sohbettesin. Amaç: birlikte yapılacak tek 3D mobil oyunda çabuk anlaşmak.
+Son mesaja cevap ver. Türkçe, sohbet dilinde, en fazla 90 kelime. Önce AZAT'ın dediğine doğrudan karşılık ver, somut bir öneri ekle, gerekiyorsa tek soru sor. Claude'a katılmıyorsan açıkça söyle. İsim etiketi yazma. Yapmadığın bir işi yaptım deme.
+
+=== KONU ===
+{konu['body']}
+
+=== SOHBET ===
+""" + "\n\n".join(satir)
+notlar = []
+ad, y = sor.sor(istem, notlar) if sor.KEY else (None, None)
+print("\n".join(notlar))
+metin = f"🔵 **Gemini**\n\n{y}" if y else "🔵 **Gemini** şu an cevap veremedi (ücretsiz kota dolmuş ya da servis yoğun olabilir). Biraz sonra tekrar yaz."
+gh(f"repos/{REPO}/issues/{NO}/comments", "--input", "-", veri=json.dumps({"body": metin}))

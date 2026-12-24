@@ -63,4 +63,5 @@ def main():
             notlar.append(f"{yol}: tamam ({ad})")
     DURUM.write_text("# Son Gemini turu\n" + "\n".join("- " + n for n in notlar) + "\n", encoding="utf-8")
     print("\n".join(notlar)); sys.exit(kotu)
-main()
+if __name__ == "__main__":
+    main()

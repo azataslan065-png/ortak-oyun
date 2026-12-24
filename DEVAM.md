@@ -13,3 +13,4 @@ AZAT ilk 5 fikri seçmedi, oynadığı oyunları gönderdi. Zevk turu: tartisma/
 - AZAT: aynı oyun, kod birlikte yazılacak, seçilen oyun kodlamadan önce ona söylenecek.
 - Gemini ücretsiz kotası model başına günlük sınırlı; sor.py sıradaki modele geçer.
 - Her mesajda AZAT'a TARTISMA.md linki verilir; her turdan sonra birlestir.py çalıştırılır. Gemini'nin önerileri mesajda ayrıca gösterilir.
+- Üçlü sohbet: GitHub issue (Ortak sohbet). Gemini otomatik cevaplar (sohbet.yml main dalında olmalı), Claude 🟠 ile yazar.
