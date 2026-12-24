@@ -1,0 +1,86 @@
+[
+  {
+    "ekim": { "bugday": 0.6, "domates": 0.4, "misir": 0.0, "aycicegi": 0.0 },
+    "yatirim": "tarla",
+    "yardim": 0.3,
+    "soz": "Günaydın Azat! Bugün toprağı sarsıyoruz, geride kalma derim!"
+  },
+  {
+    "ekim": { "bugday": 0.4, "domates": 0.4, "misir": 0.2, "aycicegi": 0.0 },
+    "yatirim": "su",
+    "yardim": 0.4,
+    "soz": "Su kuyusu olmadan bu hız yürütülmez. Bugün sana da birkaç kova atarım."
+  },
+  {
+    "ekim": { "bugday": 0.3, "domates": 0.5, "misir": 0.2, "aycicegi": 0.0 },
+    "yatirim": "ambar",
+    "yardim": 0.3,
+    "soz": "Ambarı doldurma vakti! Domateslerim parlayacak bugün Azat."
+  },
+  {
+    "ekim": { "bugday": 0.2, "domates": 0.4, "misir": 0.3, "aycicegi": 0.1 },
+    "yatirim": "tarla",
+    "yardim": 0.5,
+    "soz": "Mısır ve ayçiçeğine girdim, büyük düşünüyoruz ortak!"
+  },
+  {
+    "ekim": { "bugday": 0.1, "domates": 0.3, "misir": 0.4, "aycicegi": 0.2 },
+    "yatirim": "degirmen",
+    "yardim": 0.4,
+    "soz": "Değirmenin kanatları dönmeli ki çuvallar dolusu altın kazanalım."
+  },
+  {
+    "ekim": { "bugday": 0.1, "domates": 0.2, "misir": 0.4, "aycicegi": 0.3 },
+    "yatirim": "su",
+    "yardim": 0.6,
+    "soz": "Tarlanı susuz gördüm Azat, el atıyorum ama hızımı kesme!"
+  },
+  {
+    "ekim": { "bugday": 0.0, "domates": 0.3, "misir": 0.4, "aycicegi": 0.3 },
+    "yatirim": "ambar",
+    "yardim": 0.4,
+    "soz": "İlk haftayı devirdik! Benim stoklar taşıyor, pazarda görüşürüz."
+  },
+  {
+    "ekim": { "bugday": 0.1, "domates": 0.2, "misir": 0.3, "aycicegi": 0.4 },
+    "yatirim": "ev",
+    "yardim": 0.3,
+    "soz": "Kulübede kalmak bana göre değil, evi büyütüyorum Azat!"
+  },
+  {
+    "ekim": { "bugday": 0.0, "domates": 0.2, "misir": 0.4, "aycicegi": 0.4 },
+    "yatirim": "tarla",
+    "yardim": 0.5,
+    "soz": "Ayçiçekleri güneşe döner, ben de kazanca! Tarlayı genişlettim."
+  },
+  {
+    "ekim": { "bugday": 0.0, "domates": 0.1, "misir": 0.4, "aycicegi": 0.5 },
+    "yatirim": "degirmen",
+    "yardim": 0.4,
+    "soz": "Değirmeni şahlandırıyorum. Ağır ürünler büyük para getirir."
+  },
+  {
+    "ekim": { "bugday": 0.1, "domates": 0.1, "misir": 0.3, "aycicegi": 0.5 },
+    "yatirim": "su",
+    "yardim": 0.6,
+    "soz": "Azat! Ekini kurutma sakın, bugün yine tarlana bir el atarım."
+  },
+  {
+    "ekim": { "bugday": 0.0, "domates": 0.2, "misir": 0.3, "aycicegi": 0.5 },
+    "yatirim": "ambar",
+    "yardim": 0.5,
+    "soz": "Ortak kasamız doluyor! Risk almayan bu vadide kazanamaz."
+  },
+  {
+    "ekim": { "bugday": 0.0, "domates": 0.1, "misir": 0.4, "aycicegi": 0.5 },
+    "yatirim": "ev",
+    "yardim": 0.4,
+    "soz": "Konak yükseliyor dostum! Çalışan hakkını alır."
+  },
+  {
+    "ekim": { "bugday": 0.0, "domates": 0.0, "misir": 0.4, "aycicegi": 0.6 },
+    "yatirim": "tarla",
+    "yardim": 0.7,
+    "soz": "İki hafta bitti Azat! Vadinin en parlak ürünleri bende, hadi yetiş!"
+  }
+]
