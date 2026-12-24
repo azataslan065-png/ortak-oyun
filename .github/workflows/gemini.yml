@@ -1,0 +1,29 @@
+name: Gemini turu
+on:
+  push:
+    branches: ["wip/**"]
+    paths: ["gemini/sira/*.json"]
+permissions:
+  contents: write
+concurrency:
+  group: gemini-${{ github.ref }}
+jobs:
+  tur:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Gemini'ye sor
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python3 gemini/sor.py
+      - name: Cevabı kaydet
+        if: always()
+        run: |
+          git config user.name "gemini-turu"
+          git config user.email "gemini-turu@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -m "Gemini cevabı"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
