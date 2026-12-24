@@ -44,6 +44,7 @@ var gecen: float = 0.0
 var top_sahip_t: Array[float] = [0.0, 0.0]
 var baslatan: int = 0
 var son_pasci: Futbolcu = null
+var muaf: float = 0.0
 
 func kur(ev: int, dep: int, goruntu: bool = true) -> void:
 	rng.randomize(); top = Top.new(); add_child(top)
@@ -68,7 +69,7 @@ func _oyn(k: int) -> Array: return (t[k] as Array).filter(func(p: Futbolcu) -> b
 # ---------------------------------------------------------------- ana döngü
 func _physics_process(dt: float) -> void:
 	if durum in ["bekle", "bitti", "ara"]: return
-	gecen += dt; pas_an += dt
+	gecen += dt; pas_an += dt; muaf = maxf(0.0, muaf - dt)
 	if durum in ["oyun", "duran"]:
 		saniye += dt * 2700.0 / yari_sn
 		if saniye >= 2700.0 * yari + uzatma * 60.0 and durum == "oyun" and not _tehlike(): _yari_bitti(); return
@@ -128,7 +129,7 @@ func _takim(k: int, dt: float) -> void:
 		var on: bool = durum == "oyun"
 		if on and p == kovalayan[k] and sahip == null: hd = kov_nokta[k]; hz = p.azami()
 		elif on and not h and p == kovalayan[k] and sahip: # topa baskı
-			var kc2 := Vector3(-L * s, 0, 0); var ara: float = 0.9 if p.hamle_t <= 0.0 else 1.6
+			var kc2 := Vector3(-L * s, 0, 0); var ara: float = 0.5 if p.hamle_t <= 0.0 else 1.1
 			hd = _yer(top.position) + (kc2 - tp).normalized() * ara + sahip.hiz * 0.22
 			if k != insan: hz *= 0.86 + 0.14 * zor
 			if _d(p.position, tp) < 3.0: p.bak = tp - p.yer()
@@ -140,7 +141,7 @@ func _takim(k: int, dt: float) -> void:
 		var f: Vector3 = hd - p.yer(); var m2: float = f.length()
 		var ac: bool = p == kovalayan[k] or p == alici or m2 > 9.0 or (h and float(p.get_meta("kt", -1.0)) > 0.0)
 		var v: float = minf(hz if ac else hz * 0.62, m2 * 2.4)
-		if m2 < 0.45: v = 0.0
+		if m2 < (0.45 if p != kovalayan[k] else 0.1): v = 0.0
 		p.istek = f / maxf(m2, 0.01) * v
 	if sahip and sahip.takim == k and durum == "oyun" and not (sahip == aktif and k == insan): _top_karari(sahip, dt)
 
@@ -302,7 +303,11 @@ func _insan(_dt: float) -> void:
 	if aktif.mesgul(): return
 	var c: Vector3 = _yon3(); var m: float = minf(c.length(), 1.0)
 	if aktif.kaleci: 
-		if sahip == aktif and not bekleyen.is_empty(): return
+		if sahip == aktif and bekleyen.is_empty():
+			elde_t += _dt
+			aktif.istek = Vector3.ZERO
+			aktif.bak = _yon3() if c.length() > 0.25 else Vector3(yonu[insan], 0, 0)
+			if elde_t > 5.0: _kaleci_dagit(aktif)
 		return
 	if m > 0.15:
 		aktif.bak = Vector3.ZERO; aktif.istek = c / c.length() * aktif.azami() * ((1.0 if kos else 0.70) * (0.94 if sahip == aktif else 1.0)) * smoothstep(0.1, 0.75, m)
@@ -404,7 +409,7 @@ func _temaslar(dt: float) -> void:
 				elif not q.mesgul() and d < 0.95 and q.hamle_t <= 0.0:
 					q.hamle_t = 0.55; var is_: bool = q == aktif and q.takim == insan
 					if is_ and not baski and cubuk.length() < 0.2: continue
-					var s: float = 0.30 + (float(q.n["savunma"]) - float(sahip.n["topsurme"])) * 0.006 + (0.10 if is_ and baski else 0.0) - (0.08 if sahip.hiz.length() > 6.0 else 0.0)
+					var s: float = 0.30 + (float(q.n["savunma"]) - float(sahip.n["topsurme"])) * 0.006 + (0.10 if is_ and baski else 0.0) - (0.08 if sahip.hiz.length() > 6.0 else 0.0) + (0.28 if sahip.hiz.length() < 1.6 else 0.0)
 					if not is_ and q.takim != insan: s *= 0.65 + 0.4 * zor
 					var arka: float = sahip.ileri().dot((q.yer() - sahip.yer()).normalized())
 					if arka < -0.3: s *= 0.55
@@ -512,6 +517,7 @@ func _sektir(q: Futbolcu) -> void:
 
 # ---------------------------------------------------------------- sınırlar ve duran toplar
 func _sinir() -> void:
+	if muaf > 0.0: return ## taç/korner kullanılırken top çizginin dışından başlar
 	var p: Vector3 = top.position
 	if absf(p.x) > L + Top.R:
 		var k: int = 0 if signf(p.x) == yonu[0] else 1 ## bu kaleye hücum eden takım
@@ -598,7 +604,7 @@ func _duran_isle(dt: float) -> void:
 			if _d(p.position, duran["yer"]) > 14.0 and not p.mesgul(): p.position = _kullanma_yeri(p) + ((p.yer() - _kullanma_yeri(p)).normalized() * 7.0) ## uzaktaki oyuncu bekletmez
 		return
 	top.position = (duran["yer"] as Vector3) + Vector3(0, Top.R, 0); top.hiz = Vector3.ZERO
-	var haz: bool = _d(p.position, _kullanma_yeri(p)) < 0.35 or tt > 7.0
+	var haz: bool = _d(p.position, _kullanma_yeri(p)) < 0.35 or tt > 5.0
 	if haz and not p.mesgul():
 		p.hiz *= 0.5; p.istek = Vector3.ZERO; var y: Vector3 = (kale(p.takim) - p.yer()) if tur != "tac" else Vector3(0.3 * yonu[p.takim], 0, -signf(p.position.z))
 		if p.takim == insan and cubuk.length() > 0.25: y = _yon3()
@@ -606,11 +612,11 @@ func _duran_isle(dt: float) -> void:
 		p.bak = y.normalized()
 		if tur == "tac": top.position = p.position + p.ileri() * 0.2 + Vector3(0, 1.75, 0)
 		duran["hazir"] = true; duran["bek"] = float(duran["bek"]) + dt; var b: float = duran["bek"]
-		if (p.takim != insan and b > (0.7 if tur != "penalti" else 1.4)) or b > 7.0: _duran_kullan("", 0.62)
+		if (p.takim != insan and b > (0.7 if tur != "penalti" else 1.4)) or b > 4.0: _duran_kullan("", 0.62)
 func _duran_kullan(ad: String, guc: float) -> void:
 	var p: Futbolcu = duran["p"]; var tur: String = duran["tur"]; var k: int = p.takim; var in_: bool = k == insan and ad != ""; var d: float = _d(p.position, kale(k))
 	if p.mesgul(): return
-	p.position = _kullanma_yeri(p) if tur != "penalti" else p.position; durum = "oyun"; sahip = p; son = p; elde = false; top.agda = false
+	p.position = _kullanma_yeri(p) if tur != "penalti" else p.position; durum = "oyun"; sahip = p; son = p; elde = false; top.agda = false; muaf = 1.0 if tur in ["tac", "korner"] else 0.0
 	if tur == "penalti": p.position = (duran["yer"] as Vector3) - Vector3(0.6 * yonu[k], 0, 0); sut(p, guc if in_ else rng.randf_range(0.45, 0.8), clampf(cubuk.y * 3.4, -3.3, 3.3) if in_ else rng.randf_range(-3.0, 3.0)); return
 	if tur == "tac":
 		var q: Futbolcu = _secim(p, false) if in_ else null
