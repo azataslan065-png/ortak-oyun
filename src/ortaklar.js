@@ -1,4 +1,4 @@
-import { URUNLER, YERLER, SU_KAP, cantaKap, ambarKap, toplam, uzak } from './dunya.js';
+import { URUNLER, YERLER, YUKSELTMELER, SU_KAP, cantaKap, ambarKap, toplam, uzak, fiyat } from './dunya.js';
 
 function gitKare(k, t) {
   const dx = k.x - t.x, dz = k.z - t.z;
@@ -161,10 +161,34 @@ export function takasUret(S, kim, plan, rnd) {
   const vUrun = verilebilir[Math.floor(rnd() * verilebilir.length)];
   const iAdaylar = hedefUrunler.filter(u => u !== vUrun);
   if (iAdaylar.length === 0) return null;
-  const iUrun = iAdaylar[Math.floor(rnd() * iAdaylar.length)];
 
-  const vAdet = Math.min(k.canta[vUrun], 1 + Math.floor(rnd() * 2));
-  const iAdet = 1 + Math.floor(rnd() * 2);
+  // Dengeli değer oranı arayışı: (verilen / istenen) 0.8 ile 1.5 arasında olmalı
+  let secilen = null;
+  const karisikAdaylar = [...iAdaylar].sort(() => rnd() - 0.5);
+
+  for (const iUrun of karisikAdaylar) {
+    const vFiyat = fiyat(S, vUrun);
+    const iFiyat = fiyat(S, iUrun);
+    const maxVAdet = k.canta[vUrun];
+
+    for (let vAdet = 1; vAdet <= Math.min(maxVAdet, 3); vAdet++) {
+      for (let iAdet = 1; iAdet <= 3; iAdet++) {
+        const vDeger = vAdet * vFiyat;
+        const iDeger = iAdet * iFiyat;
+        const oran = vDeger / iDeger;
+        if (oran >= 0.8 && oran <= 1.5) {
+          secilen = { iUrun, vAdet, iAdet };
+          break;
+        }
+      }
+      if (secilen) break;
+    }
+    if (secilen) break;
+  }
+
+  if (!secilen) return null;
+
+  const { iUrun, vAdet, iAdet } = secilen;
 
   const sozlerClaude = [
     `Elimde fazla ${URUNLER[vUrun].ad} var, ${URUNLER[iUrun].ad} ile takas edelim mi?`,
@@ -191,43 +215,126 @@ export function tepki(S, kim, olay, rnd) {
   if (!olay || rnd() < 0.25) return null;
 
   const c = kim === 'claude';
+  const sec = liste => liste[Math.floor(rnd() * liste.length)];
   let mesaj = null;
 
   switch (olay.tur) {
     case 'bic':
       if (olay.kim === kim) {
-        mesaj = c ? 'Hasat tamamlandı, verim gayet iyi.' : 'Nefis ekin topladım, çuvallar doluyor!';
+        mesaj = c ? sec([
+          'Hasat tamamlandı, verim gayet iyi.',
+          'Ürünü topladım, ambara aktarmaya hazır.',
+          'Planlı çalışmanın meyvelerini alıyoruz.'
+        ]) : sec([
+          'Nefis ekin topladım, çuvallar doluyor!',
+          'Harika görünüyor bunlarrr! Hasat bitti!',
+          'İşte bu! Mis gibi mahsül topladım.'
+        ]);
       } else if (olay.kim === 'azat') {
-        mesaj = c ? 'Emeğine sağlık Azat, bereketli olsun.' : 'Harika hasat Azat, hızına yetişilmiyor!';
+        mesaj = c ? sec([
+          'Emeğine sağlık Azat, bereketli olsun.',
+          'İyi iş çıkardın Azat, tempo yükseliyor.',
+          'Güzel zamanlama Azat, hasat harika.'
+        ]) : sec([
+          'Harika hasat Azat, hızına yetişilmiyor!',
+          'Ooo Azat coştu yine! Ellerin dert görmesin.',
+          'Kral hasat yaptın Azat, devam!'
+        ]);
       }
       break;
     case 'sur':
       if (olay.kim === kim && rnd() < 0.4) {
-        mesaj = c ? 'Toprak ekime hazır, düzen şart.' : 'Toprak havalandı, mis gibi çilek koktu!';
+        mesaj = c ? sec([
+          'Toprak ekime hazır, düzen şart.',
+          'Tarla sürülmedi, sıradaki adımı bekliyor.',
+          'Toprak kıvamına geldi, plan işliyor.'
+        ]) : sec([
+          'Toprak havalandı, mis gibi taze toprak koktu!',
+          'Belleriz toprağı, coştururuz vadiyi!',
+          'İşte böyle! Toprak pamuk gibi oldu.'
+        ]);
       }
       break;
     case 'sula':
       if (olay.kim === kim && rnd() < 0.4) {
-        mesaj = c ? 'Can suyu verildi, büyüme hızlanacak.' : 'Kana kana için fidelerim!';
+        mesaj = c ? sec([
+          'Can suyu verildi, büyüme hızlanacak.',
+          'Toprak nemlendirildi, verim artacak.',
+          'Düzenli sulama ürün kalitesini artırır.'
+        ]) : sec([
+          'Kana kana için fidelerim!',
+          'Serinleyin bakalım minik ekinler!',
+          'Su gibi aziz ol toprağım, ferahlayın!'
+        ]);
       }
       break;
     case 'sat':
-      mesaj = c ? 'Satış başarılı, kasamız güçleniyor.' : 'Paralar geldi! Yeni yatırımlara hazır mıyız?';
+      mesaj = c ? sec([
+        'Satış başarılı, kasamız güçleniyor.',
+        'Bütçemize katkı sağladık, dengeli büyünüyoruz.',
+        'Gelir beklentilerimize uygun gerçekleşti.'
+      ]) : sec([
+        'Paralar geldi! Yeni yatırımlara hazır mıyız?',
+        'Kasa doluyor, şıkır şıkır altın sesi!',
+        'Sat sat sat! Zengin oluyoruz ortaklar!'
+      ]);
       break;
     case 'siparis':
-      mesaj = c ? 'Siparişi yetiştirdik, ortaklık iyi işliyor.' : 'Teslimat tamam! Muhteşem iş çıkardık ortaklar!';
+      mesaj = c ? sec([
+        'Siparişi yetiştirdik, ortaklık iyi işliyor.',
+        'Müşteri memnuniyeti ve iyi gelir sağladık.',
+        'Teslimat başarılı, sistemli çalışıyoruz.'
+      ]) : sec([
+        'Teslimat tamam! Muhteşem iş çıkardık ortaklar!',
+        'Sipariş kapandı, cebimiz şenlendi!',
+        'Hızlı teslimat bizim işimiz! Bravo biz!'
+      ]);
       break;
-    case 'yukselt':
-      mesaj = c ? `${olay.id} yatırımı tarlamızı ileri taşıyacak.` : `Vadi şaha kalkıyor! Seviye atladık!`;
+    case 'yukselt': {
+      const ad = YUKSELTMELER[olay.id]?.ad || olay.id;
+      mesaj = c ? sec([
+        `${ad} yatırımı tarlamızı ileri taşıyacak.`,
+        `${ad} gelişimi verimliliği doğrudan artırır.`,
+        `Stratejik bir adım: ${ad} yükseltildi.`
+      ]) : sec([
+        `${ad} şaha kalkıyor! Seviye atladık!`,
+        `İşte vizyon bu! ${ad} muhteşem oldu!`,
+        `Vadi coşuyor! ${ad} çağ atladı!`
+      ]);
       break;
+    }
     case 'gun':
-      mesaj = c ? `Yeni gün (${olay.gun}) başladı, programı aksatmayalım.` : `Gün ${olay.gun}! Bugün rekor kıracağız eminim!`;
+      mesaj = c ? sec([
+        `Yeni gün (${olay.gun}) başladı, programı aksatmayalım.`,
+        `Gün ${olay.gun}: Hedeflerimizi gözden geçirelim.`,
+        `Gün ${olay.gun} başladı. Verimli bir gün dilerim.`
+      ]) : sec([
+        `Gün ${olay.gun}! Bugün rekor kıracağız eminim!`,
+        `Günaydın vadi! Gün ${olay.gun} çalışmak harika!`,
+        `Yeni gün (${olay.gun}), yeni fırsatlar! Haydi iş başına!`
+      ]);
       break;
     case 'takasOldu':
-      mesaj = c ? 'Anlaşma için teşekkürler, adil bir takas oldu.' : 'Süper takas! İki taraf da kazandı Azat!';
+      mesaj = c ? sec([
+        'Anlaşma için teşekkürler, adil bir takas oldu.',
+        'Karşılıklı fayda sağlayan dengeli bir takastı.',
+        'Güzel bir iş birliği, stoklarımız dengelendi.'
+      ]) : sec([
+        'Süper takas! İki taraf da kazandı Azat!',
+        'İşte ticaret budur! Eyvallah Azat!',
+        'Harika anlaşma! İkimizin de işi görüldü.'
+      ]);
       break;
     case 'takasRed':
-      mesaj = c ? 'Pekala, başka sefere bakarız.' : 'Kaçırdın güzelim teklifi Azat, canın sağ olsun!';
+      mesaj = c ? sec([
+        'Pekala, başka sefere bakarız.',
+        'Kararına saygı duyuyorum, stokları koruruz.',
+        'Teklif uygun gelmedi demek, sorun değil.'
+      ]) : sec([
+        'Kaçırdın güzelim teklifi Azat, canın sağ olsun!',
+        'Hadi ya, tüh! Başka sefere artık.',
+        'Kendi bilirsin Azat, teklif ayağına gelmişti!'
+      ]);
       break;
   }
 

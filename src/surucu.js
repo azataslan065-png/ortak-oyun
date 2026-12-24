@@ -13,7 +13,7 @@ export function ortaklariSur(S, M, dt, rnd = Math.random) {
     if ((m.takas -= dt) <= 0) {
       m.takas = 35 + rnd() * 15;
       let t = null; try { t = takasUret(S, kim, planAl(S, kim), rnd); } catch (e) { m.hata++; }
-      if (t) D.takasOner(S, { ...t, kimden: kim });
+      if (t && t.ister && S.kisiler.azat.canta[t.ister.urun] >= t.ister.adet) D.takasOner(S, { ...t, kimden: kim });
     }
     if (k.is) { k.yuruyor = false; continue; }
     if (m.bekle > 0) { m.bekle -= dt; k.yuruyor = false; continue; }

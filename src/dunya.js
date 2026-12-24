@@ -15,12 +15,12 @@ export const YUKSELTMELER = {
   ev:       { ad: 'Çiftlik evi', bedel: [150, 600, 1800], acik: ['Kulübe eve dönüşür, herkes hızlanır', 'Büyük ev, çantalar büyür', 'Konak, vadi tamamen yeşerir'] },
 };
 export const YERLER = {
-  ambar: { x: -9, z: 10.5, r: 2.6 }, pazar: { x: 9, z: 10.5, r: 2.2 }, kuyu: { x: 0, z: 6.5, r: 1.1 },
+  ambar: { x: -9, z: 9, r: 2.6 }, pazar: { x: 9, z: 9, r: 2.2 }, kuyu: { x: 3.6, z: 5.6, r: 1.1 },
   ev: { x: 0, z: -15, r: 3.6 }, degirmen: { x: 18, z: -15, r: 2.4 },
 };
 export const SINIR = { x: 24, zUst: -19, zAlt: 15 };
 export const KARE = 1.6, GUN = 120, SU_KAP = 8;
-const TARLA_X = { azat: 0, claude: -14, gemini: 14 }, TARLA_Z = -4;
+const TARLA_X = { azat: 0, claude: -12.4, gemini: 12.4 }, TARLA_Z = -4;
 const ACIK = [[4, 3], [5, 4], [6, 5]];           // seviye -> sütun, satır
 const AMBAR_KAP = [40, 90, 180];
 export const cantaKap = S => S.seviye.ev >= 2 ? 20 : 12;
@@ -99,7 +99,7 @@ function bitir(S, kim, is) {
   if (isUygun(S, kim, is)) return;
   const t = is.sahip && S.tarlalar[is.sahip][is.i];
   if (is.tur === 'sur') t.durum = 'surulmus';
-  else if (is.tur === 'ek') { S.kasa = Math.max(0, S.kasa - URUNLER[is.urun].tohum); Object.assign(t, { durum: 'ekili', urun: is.urun, buyume: 0 }); }
+  else if (is.tur === 'ek') { const ucuz = is.urun === 'bugday' && kim !== 'azat' && S.kasa <= 30; /* ortaklar kasayı tüketmez: para azken kendi buğday tohumlarını kullanır */ if (!ucuz) S.kasa = Math.max(0, S.kasa - URUNLER[is.urun].tohum); Object.assign(t, { durum: 'ekili', urun: is.urun, buyume: 0 }); }
   else if (is.tur === 'sula') { t.islak = S.seviye.su >= 1 ? 80 : 40; k.su--; }
   else if (is.tur === 'bic') { k.canta[t.urun]++; S.hasat[kim]++; olay(S, 'bic', { kim, urun: t.urun, x: t.x, z: t.z }); Object.assign(t, { durum: 'surulmus', urun: null, buyume: 0 }); return; }
   else if (is.tur === 'doldur') k.su = SU_KAP;

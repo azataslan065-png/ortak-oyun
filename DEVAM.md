@@ -5,10 +5,11 @@ Repo: ortak-oyun  Dal: wip/ortak-oyun  Başlangıç: 2026-12-24 03:50
 - [x] 2. Karşılıklı eleştiri
 - [x] 3. Ortak karar: Üç Ortak Çiftliği (AZAT issue #1'de onayladı)
 - [x] 4. Teknik plan ve dosya paylaşımı
-- [ ] 5. Birlikte kodlama + çapraz inceleme
-- [ ] 6. Test sürümü
+- [x] 5. Birlikte kodlama (Claude, Gemini'yi inceledi)
+- [ ] 5b. Gemini, Claude'un kodunu inceleyecek (kota doldu; gemini/sira/32-inceleme.json yeniden eklenecek)
+- [x] 6. Test sürümü (main/test/index.html)
 ## Şu an
-Adım 5: SOZLESME.md'ye göre kodlama. Gemini: modeller.js, ortaklar.js, gemini.json. Claude: dunya.js, oyun.js, ciftci.js.
+İlk test sürümü yayında, AZAT deneyecek. Derleme: npm i && npm run yap. Test erişimi henüz Uygulama Merkezi'ne bağlı değil.
 ## Notlar / kararlar
 - AZAT: aynı oyun, kod birlikte yazılacak, seçilen oyun kodlamadan önce ona söylenecek.
 - Gemini ücretsiz kotası model başına günlük sınırlı; sor.py sıradaki modele geçer.
