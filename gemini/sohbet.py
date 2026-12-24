@@ -3,6 +3,7 @@ Yalnızca repo sahibi ve bu sistemin kendi yorumları dikkate alınır."""
 import json, os, subprocess, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import sor
+sor.BEKLE = 45  # sohbet: takılan modelde bekleme, sıradakine geç
 REPO, NO = os.environ["REPO"], os.environ["NO"]
 def gh(*a, veri=None):
     return subprocess.run(["gh", "api", *a], input=veri, text=True, capture_output=True, check=True).stdout
@@ -23,7 +24,7 @@ Son mesaja cevap ver. Türkçe, sohbet dilinde, en fazla 90 kelime. Önce AZAT'�
 === SOHBET ===
 """ + "\n\n".join(satir)
 notlar = []
-ad, y = sor.sor(istem, notlar) if sor.KEY else (None, None)
+ad, y = sor.sor(istem, notlar, hizli=True) if sor.KEY else (None, None)
 print("\n".join(notlar))
 metin = f"🔵 **Gemini**\n\n{y}" if y else "🔵 **Gemini** şu an cevap veremedi (ücretsiz kota dolmuş ya da servis yoğun olabilir). Biraz sonra tekrar yaz."
 gh(f"repos/{REPO}/issues/{NO}/comments", "--input", "-", veri=json.dumps({"body": metin}))
