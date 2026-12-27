@@ -26,20 +26,3 @@ jobs:
           REPO: ${{ github.repository }}
           NO: ${{ github.event.issue.number }}
         run: python3 gemini/sohbet.py
-  chatgpt:
-    # ChatGPT yalnızca açıkça sorulunca ("ChatGPT'ye soru") ve anahtar eklenmişse cevap verir.
-    if: >-
-      (github.event.comment.author_association == 'OWNER' || github.event.comment.user.login == 'claude[bot]')
-      && contains(github.event.comment.body, 'ChatGPT''ye soru')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Cevap ver
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          NO: ${{ github.event.issue.number }}
-        run: python3 gemini/chatgpt.py
