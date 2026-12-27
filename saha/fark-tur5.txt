@@ -1,0 +1,889 @@
+diff --git a/godot/main.gd b/godot/main.gd
+index fcfba36..4c04732 100644
+--- a/godot/main.gd
++++ b/godot/main.gd
+@@ -84,7 +84,38 @@ var _mat := {1: {}, -1: {}}     # takım → forma/şort/tozluk malzemeleri (ren
+ var yon_k := 1                 # ev takımının hücum yönü (+1: x=+52,5 kalesine); devre arasında ters döner
+ var _ist := {"pas": 0, "sut": 0, "kapma": 0, "kaleci": 0, "out": 0}
+ 
++func _olcum_test():   # yalnız test bayrakları
++	for a in OS.get_cmdline_user_args():
++		if a == "--yagmur-olc": var yt := Timer.new(); yt.wait_time = 0.5; yt.autostart = true; add_child(yt); var ys := [""]; yt.timeout.connect(func(): var z := "YAGMUR ses=%s sahada=%s oncesi=%s menu=%s" % [ses != null and ses._yagmur != null and ses._yagmur.playing, oyun_acik, oncesi != null and oncesi.acik, menu_katman != null and menu_katman.visible]; if z != ys[0]: ys[0] = z; print("BOT ", z))
++		if a == "--gk-yakin":   # kaleciye yakın plan: yana, geriye yürüyüş ve iki yana plonjon
++			var yk := {"t": 0.0, "o": null, "c": Camera3D.new()}; add_child(yk.c); yk.c.fov = 30.0
++			get_tree().physics_frame.connect(func():
++				if oyuncular.is_empty(): return
++				if yk.o == null: yk.o = ev.filter(func(q): return q.mevki == "K")[0]; yk.c.current = true; hud.visible = false
++				durum = "test"; var o = yk.o; yk.t += 1.0 / 60.0; var t: float = yk.t; var d := float(hy(o.takim)); top.sahip = null; top.hiz = Vector3.ZERO; top.position = Vector3(-d * SAHA_X + d * 14.0, 0.11, 0); Oyuncu.top_yeri = top.position
++				if t < 0.05: o.position = Vector3(-d * (SAHA_X - 5.0), 0, 0)
++				var h := Vector3(0, 0, 2.6) if t < 1.6 else (Vector3(0, 0, -2.6) if t < 3.2 else (Vector3(-d * 2.6, 0, 0) if t < 4.4 else Vector3.ZERO))
++				if absf(t - 5.0) < 0.009: o.dal(Vector3(0, 0, 5.0)); print("DAL z+ ", o.simdiki)
++				if absf(t - 7.0) < 0.009: o.position = Vector3(-d * (SAHA_X - 2.0), 0, 0); o.dal(Vector3(0, 0, -5.0)); print("DAL z- ", o.simdiki)
++				o.surus(1.0 / 60.0, h, false)
++				yk.c.position = Vector3(-d * SAHA_X + d * 13.0, 2.0, 0.01); yk.c.look_at(Vector3(-d * SAHA_X, 1.0, 0)))
++		if a == "--gk-olc":   # kaleci gövdesi topa dönük mü: her 0,1 sn ölçer, 20 sn'de bir özet
++			var gt := Timer.new(); gt.wait_time = 0.1; gt.autostart = true; add_child(gt); var gs := {"n": 0, "yan": 0, "ters": 0}
++			gt.timeout.connect(func():
++				if durum != "oyun" and durum != "duran": return
++				for q in oyuncular:
++					if q.mevki != "K" or q.dis or top.sahip == q or q == duran_oyuncu or q.kilit > 0.0 or q.dalis > 0.0: continue
++					var d: Vector3 = top.position - q.position; d.y = 0
++					if d.length() < 1.0: continue
++					var f := absf(wrapf(atan2(d.x, d.z) - q.rotation.y - q.model.rotation.y, -PI, PI)); gs.n += 1; gs.yan += int(f > 0.8); gs.ters += int(f > 1.57)
++				if gs.n > 0 and gs.n % 400 < 2: print("GKOLC n=%d yan=%%%.1f ters=%%%.1f devre=%d" % [gs.n, 100.0 * gs.yan / gs.n, 100.0 * gs.ters / gs.n, devre]))
++		if a.begins_with("--foto="):   # test: geçiş, tekrar ve VAR yayını sırasında ekranı kaydeder (iki cihazlı denemede konuk görüntüsü)
++			var fz := Timer.new(); fz.wait_time = float(OS.get_environment("FOTO_SN")) if OS.has_environment("FOTO_SN") else 0.12; fz.autostart = true; add_child(fz); var fn := [0]
++			fz.timeout.connect(func():
++				if fn[0] < 90 and ((_gecis != null and _gecis.suruyor()) or not TEK.is_empty() or (_var_yayin != null and _var_yayin.acik)): fn[0] += 1; get_viewport().get_texture().get_image().save_jpg(a.substr(7) + "_%02d.jpg" % fn[0], 0.8))
++
+ func _ready():
++	_olcum_test()
+ 	ayarlar = Ayarlar.new(); ayarlar.name = "Ayarlar"; add_child(ayarlar)
+ 	for a in OS.get_cmdline_user_args():   # test: --ayar=anahtar=değer
+ 		if a.begins_with("--ayar="):
+@@ -135,6 +166,8 @@ func _ready():
+ 		giris_katman = CanvasLayer.new(); giris_katman.layer = 10; add_child(giris_katman)
+ 		var g = Giris.new(); giris_katman.add_child(g); g.bakim_ek = bakim_ek; g.kur(veri)
+ 		g.girildi.connect(_giristen_sonra)
++	for x in args: if x.begins_with("--bot="): var bt = load("res://scripts/bot.gd").new(); bt.ana = self; bt.process_mode = Node.PROCESS_MODE_ALWAYS; add_child(bt); bt.basla(x.substr(6))
++	for x in args: if x.begins_with("--giris-bot="): _giris_bot(x.substr(12))
+ 	if args.has("--menu-goster"):   # ekran görüntüsü testi: girişi atla, menüyü örnek veriyle aç
+ 		var test_profil := ""
+ 		for x in args:
+@@ -221,10 +254,6 @@ func _ready():
+ 						await get_tree().create_timer(3.0).timeout; rovans_iste(); print("ARK rövanş istendi")
+ 			if a == "--klip-test": _klip_test()
+ 			if a.begins_with("--ozel-test"): get_tree().create_timer(1.0).timeout.connect(_ozel_test)
+-			if a.begins_with("--foto="):   # test: geçiş, tekrar ve VAR yayını sırasında ekranı kaydeder (iki cihazlı denemede konuk görüntüsü)
+-				var fz := Timer.new(); fz.wait_time = float(OS.get_environment("FOTO_SN")) if OS.has_environment("FOTO_SN") else 0.12; fz.autostart = true; add_child(fz); var fn := [0]
+-				fz.timeout.connect(func():
+-					if fn[0] < 90 and ((_gecis != null and _gecis.suruyor()) or not TEK.is_empty() or (_var_yayin != null and _var_yayin.acik)): fn[0] += 1; get_viewport().get_texture().get_image().save_jpg(a.substr(7) + "_%02d.jpg" % fn[0], 0.8))
+ 			if a.begins_with("--tekrar-gec="): get_tree().create_timer(float(a.substr(13))).timeout.connect(func(): durum = "gol"; durum_sure = 0.0; skor[0] += 1; set_meta("gol_yiyen", -1))
+ 			if a.begins_with("--var-gec="): get_tree().create_timer(float(a.substr(10))).timeout.connect(_var_gol_test.bind(false))
+ 			if a == "--tekrar-test": get_tree().create_timer(4.0).timeout.connect(func(): durum = "gol"; durum_sure = 0.0; set_meta("gol_yiyen", -1))
+@@ -623,6 +652,20 @@ func _ek_test(n: String):   # menü ekleri (menu_ek.gd) ekran testi
+ 		"ayar": menu._ayar_y = int(get_meta("ayar_y", 3300)); menu._ac("ayarlar")
+ 		"al": menu._alt = "transfer"; menu._tr_alt = "al"; menu._ac("takim")
+ 
++func _dok_f(p: Vector2):   # fareyle aynı dokunma
++	for y in [true, false]: var e := InputEventMouseButton.new(); e.position = p; e.global_position = p; e.button_index = MOUSE_BUTTON_LEFT; e.pressed = y; get_viewport().push_input(e); await get_tree().process_frame; await get_tree().process_frame
++func _dok(p: Vector2):   # testte gerçek dokunma: basma + bırakma
++	for y in [true, false]: var e := InputEventScreenTouch.new(); e.position = get_viewport().get_screen_transform() * p; e.pressed = y; Input.parse_input_event(e); await get_tree().process_frame; await get_tree().process_frame
++func _giris_bot(k: String):   # "sifre:Ad:1234" ilk giriş; "dokun:0.5:0.9" sonraki açılışta ekranın o noktasına dokunur
++	var P := k.split(":"); await get_tree().create_timer(2.5).timeout; var g = giris_katman.get_child(0)
++	if P[0] == "sifre": g._menu_ac(); g.ad_g.text = P[1]; g.sifre_g.text = P[2]; g._giris_yap()
++	else:
++		print("GIRISBOT önce ad=", veri.hatirlanan_ad(), " üst=", get_viewport().gui_get_hovered_control(), " giriş=", g.get_global_rect(), " görünür=", g.is_visible_in_tree()); g.gui_input.connect(func(e): print("GIRISBOT olay ", e.get_class()))
++		await _dok(get_viewport().get_visible_rect().size * Vector2(float(P[1]), float(P[2])))
++		for c in get_tree().root.find_children("*", "Control", true, false): if c.is_visible_in_tree() and c.mouse_filter == Control.MOUSE_FILTER_STOP and c.get_global_rect().has_point(Vector2(640, 180)): print("GIRISBOT durduran ", c.get_path(), " ", c.get_class(), " katman=", c.get_canvas_layer_node().layer if c.get_canvas_layer_node() else 0, " ", c.get_global_rect())
++		print("GIRISBOT kapalı mı ", get_viewport().gui_disable_input, " görünen=", get_viewport().get_visible_rect()); await _dok_f(get_viewport().get_visible_rect().size * Vector2(float(P[1]), float(P[2])))
++	await get_tree().create_timer(6.0).timeout
++	print("GIRISBOT ", k, " → menü=", menu_katman != null and menu_katman.visible, " ad=", veri.ad, " durum=", veri.durum, " ipucu=", g.ipucu.text if is_instance_valid(g) else "-", " panel=", g.panel.visible if is_instance_valid(g) else false); get_tree().quit()
+ func _ara_test():   # maç sonu ve devre arası ekranını P / Esc / geri kapatmamalı; eğitim metinleri atanmış tuşları göstermeli
+ 	var bas := func(k: int): for y in [true, false]: var e := InputEventKey.new(); e.physical_keycode = k; e.pressed = y; Input.parse_input_event(e); await get_tree().process_frame; await get_tree().process_frame
+ 	var km = get_children().filter(func(c): return c.has_method("_ara_ekran"))[0]
+@@ -658,10 +701,12 @@ func _kol_test():   # kolla menü gezinme, tuş atama, maçta hareket ve durakla
+ 	get_tree().quit()
+ 
+ # 3B sahne yalnız maçta ve maç öncesi ekranında çizilir: menü ve girişte hem saha görünmez hem pil/ısı korunur
+-func _process(_dt): _3b_guncelle()
++func _process(_dt):
++	_3b_guncelle()
++	if ses and ses.yagmur_izin != oyun_acik: ses.yagmur_izin = oyun_acik; ses.yagmur(ses.yagmur_istek)   # hava sesi yalnız sahadayken: maç ayarları ekranında çalmaz
+ func _3b_guncelle():   # frame_pre_draw'da da çağrılır: maç açılırken tek kare boş (gri) sahne görünmesin
+ 	var arayuz: bool = giris_katman != null or menu_katman == null or menu_katman.visible   # tam ekran arayüz üstte
+-	var g: bool = (arayuz and not (oyun_acik or demo or (oncesi != null and oncesi.acik) or (toren != null and toren.aktif) or has_meta("sahne_ac"))) or (_var_yayin != null and _var_yayin.acik) or (_klip != null and _klip.suruyor)
++	var g: bool = (arayuz and not (oyun_acik or demo or (oncesi != null and oncesi.acik) or (toren != null and toren.aktif) or (_gecis != null and _gecis.layer > 4 and _gecis.suruyor()) or has_meta("sahne_ac"))) or (_var_yayin != null and _var_yayin.acik) or (_klip != null and _klip.suruyor)
+ 	if get_viewport().disable_3d != g: get_viewport().disable_3d = g
+ 
+ # KAYDIRMA: kart, düğme ve kutular dokunuşu kendinde tutuyordu; parmak onların üstünden başlayınca sayfa kaymıyordu. Kaydırılan alanın içindeki
+@@ -1492,6 +1537,7 @@ func _senaryo(ad: String):
+ 			print("SENARYO serbest tur=%s baraj=%d olay=%s" % [duran_tur, get_meta("baraj", []).size(), olaylar])
+ 		"ofsayt":    # ev[9] son ikinci savunmacının 4 m önünde; orta saha ona pas verir
+ 			durum = "oyun"
++			if OS.get_cmdline_user_args().has("--ofs-tekrar"): top.sahip = ev[6]; await get_tree().create_timer(1.8).timeout; durum = "oyun"
+ 			for i in 11:
+ 				var q = dep[i]
+ 				if q.mevki != "K": q.position = Vector3(18.0 - (0.0 if q.mevki == "D" else 6.0), 0, -15.0 + i * 3.0)
+@@ -1565,6 +1611,7 @@ func _veri_hazir(takimlar: Array, lig_adi: String):
+ 			get_tree().create_timer(9.0).timeout.connect(func(): _olay("yellow", dep[4]); skor[0] += 1; _klip_ekle(1, "Ateş"); _olay("goal", ev[9], {"player2": String(ev[6].ad)}); await get_tree().create_timer(5.5).timeout; devre = 2; sure = 2.0 * HALF - 2.0; durum = "oyun")
+ 		if a == "--kart-test": get_tree().create_timer(3.0).timeout.connect(func(): skor = [2, 1]; _olay("goal", ev[9]); _olay("pen_goal", ev[8]); _olay("goal", dep[9]); var g: Image = await preload("res://scripts/sonuc_kart.gd").uret(self, sonuc_verisi()); g.save_png("/tmp/sonuc_kart.png"); print("SONUC ", sonuc_verisi()))
+ 		if a == "--bakim-test": bakim_ek.girdi = true
++		if a == "--ag-ofs-test": get_tree().create_timer(9.0).timeout.connect(func(): if ag_rol == "host": durum = "oyun"; _senaryo("ofsayt"))
+ 		if a == "--ag-gol-test":   # iki cihaz: değişiklik, kart, gol → konukta bant / ses / kart
+ 			get_tree().create_timer(13.0).timeout.connect(func():
+ 				if ag_rol != "host": return
+@@ -1736,7 +1783,9 @@ func _menu_goster():
+ 	if menu_katman == null:
+ 		menu_katman = CanvasLayer.new(); menu_katman.layer = 8; add_child(menu_katman)
+ 		menu = Menu.new(); menu_katman.add_child(menu); menu.kur(veri, ayarlar); menu._main = self
+-		menu.mac_baslat.connect(_mac_baslat)
++		menu.mac_baslat.connect(func(tur: String):   # antrenman ve serbest maç doğrudan sahaya: yayın geçişiyle; rastgele maçta geçiş "Maça Gir"de
++			if tur == "rastgele" or tur.begins_with("rm:"): _mac_baslat(tur)
++			elif _gecis == null or not _gecis.suruyor(): gecisle(_mac_baslat.bind(tur)))
+ 		var dongu := Timer.new(); dongu.wait_time = 5.0; dongu.autostart = true; add_child(dongu)
+ 		dongu.timeout.connect(_ekonomi_dongu)
+ 		menu.cikis_istendi.connect(_cikis)
+@@ -1878,12 +1927,12 @@ func _ekonomi_dongu():
+ 	if Time.get_unix_time_from_system() - _ekonomi_t > 15.0:
+ 		_ekonomi_t = Time.get_unix_time_from_system()
+ 		await veri.tazele_ekonomi()
+-		if menu and not menu.has_meta("onay_acik") and not menu._mesgul: menu.tazele()
++		if menu and not menu.has_meta("onay_acik"): menu.tazele_sessiz()
+ 	var n: int = await veri.satislari_tamamla()
+-	if n > 0 and menu: menu.tazele(); _bildir("Satış tamamlandı: SL hesabına geçti")
++	if n > 0 and menu: menu.tazele_arka(); _bildir("Satış tamamlandı: SL hesabına geçti")
+ 	var b: Array = await veri.artirma_denetle()
+ 	for m in b: _bildir(m)
+-	if b.size() > 0: await veri.tazele_ekonomi(); if menu: menu.tazele()
++	if b.size() > 0: await veri.tazele_ekonomi(); if menu: menu.tazele_arka()
+ 	_ekonomi_suruyor = false
+ 
+ # Menü üstünde kısa bildirim (saha.html sahaBildir)
+@@ -1949,6 +1998,7 @@ func sure_ayarla(dk: float):
+ 	dk = clampf(dk, 1.0, 90.0); HALF = dk * 30.0; MAC_DAKIKA_SN = HALF / 45.0
+ 
+ func _mac_sifirla():
++	_ofs_no += 1; if TEK.has("ofs"): TEK = {}; _ofs_cizgi_sil(); hud.var_kutu = "VAR"; hud.var_ekran = false; hud.tekrar_gizle = false; halka.visible = true
+ 	if mv: mv.sifirla()
+ 	en_kotu = {1: 0, -1: 0}; gec_gol = false
+ 	_yon_ayarla(1)
+@@ -2222,9 +2272,76 @@ func _ofs_cal(p):
+ 	_olay("offside", p)
+ 	ses.duduk(false); ses.olay("ofsayt", p.takim == 1); _s("ofsayt", p)
+ 	if has_meta("test_ofs"): print("SENARYO OFSAYT CALINDI no=%d" % p.no)
+-	var rakip: int = -p.takim
++	var rakip: int = -p.takim; var tk := _ofs_tekrar_hazirla(p)
+ 	_ofs_temizle()
+ 	_duran_baslat("serbest", rakip, Vector3(clamp(p.position.x, -SAHA_X + 3, SAHA_X - 3), 0, clamp(p.position.z, -SAHA_Z + 2, SAHA_Z - 2)), true)
++	if not tk.is_empty():
++		_ofs_no += 1; var no := _ofs_no
++		get_tree().create_timer(1.7, false).timeout.connect(func(): if no == _ofs_no and oyun_acik and durum == "duran" and duran_tur == "serbest" and TEK.is_empty() and VAR.is_empty(): _ofs_tekrar_basla(tk))
++
++# OFSAYT POZİSYON TEKRARI (saha.html ofsaytTekrarBasla / tekrarOynat): bayraktan sonra pozisyon yavaş oynar; pasın çıktığı karede her şey
++# 4,6 sn donar, mavi (son ikinci savunmacı) ve kırmızı (hücumcu) çizgi çekilir, fark metre olarak yazılır; kamera önce yan hakem açısı, sonra yakın.
++const OFS_DONDUR := 4.6
++var _ofs_no := 0
++func _ofs_tekrar_hazirla(p) -> Dictionary:
++	if not bool(ayarlar.al("tekrar", true)) or ant_tur != "" or demo or _kayit.size() < 30: return {}
++	var sn = null
++	for i in range(_ofs_anlar.size() - 1, -1, -1): if _ofs_anlar[i].takim == p.takim: sn = _ofs_anlar[i]; break
++	if sn == null: return {}
++	var e = null; var sz := 0.0
++	for x in sn.poz:
++		if x[0] == p: e = x
++		if x[0] == sn.savunan: sz = x[2]
++	if e == null: return {}
++	var pi: int = oyuncular.find(p); var en := -1; var ed := 1e9
++	for k in _kayit.size():
++		var f: Dictionary = _kayit[k]; var m: float = Vector2(f.t.x - sn.top.x, f.t.z - sn.top.z).length() + Vector2(f.p[pi * 3] - e[1], f.p[pi * 3 + 1] - e[2]).length()
++		if m < ed: ed = m; en = k
++	if en < 0 or ed > 3.0: en = maxi(0, _kayit.size() - 40)
++	var bas := maxi(0, en - 50)
++	return {"veri": _kayit.slice(bas), "dur_kare": float(en - bas), "sav_x": sn.cizgi * sn.d, "atk_x": e[1], "atk_z": e[2], "sav_z": sz, "d": sn.d, "fark": e[1] * sn.d - sn.cizgi, "ad": String(p.ad).split(" ")[-1] if String(p.ad) != "" else "hücumcu", "takim": p.takim}
++func _ofs_tekrar_basla(T: Dictionary):
++	var geri := oyuncular.map(func(q): return [q.position, q.rotation.y, q.hiz]); var hk := ([hakem] + yan_hakemler).filter(func(x): return x != null)
++	TEK = {"kf": 0.0, "bas": 0.0, "bekle": true, "kam": [kamera.position, top.position], "ofs": T, "dur": 0.0, "geri": geri, "top": [top.position, top.hiz, top.sahip], "sure": durum_sure, "kayit": _kayit, "hk": hk.map(func(x): return [x, x.position, x.rotation.y])}
++	set_meta("gol_yiyen", T.takim)   # tekrarı serbest vuruşu kazanan taraf geçebilir
++	_kayit = T.veri; durum = "tekrar"; hud.tekrar_gizle = true; hud.pas_bas = false; hud.sut_birakti = -1.0
++	if has_meta("test_ofs"): print("SENARYO OFSAYT TEKRARI kare=%d dur=%d fark=%.2f" % [T.veri.size(), T.dur_kare, T.fark])
++	var r: Array = _boya_renk[-T.takim]
++	gecis().oynat(r[0], r[1], func():
++		if durum == "tekrar" and TEK.has("ofs"): TEK.bekle = false; hud.ekran_etiket = "TEKRAR"; hud.var_ekran = true; halka.visible = false; _tekrar_dugme(true))
++func _ofs_kamera(T: Dictionary, dur: float, dt: float) -> Array:
++	var lx: float = (T.sav_x + T.atk_x) / 2.0; var sz: float = signf(T.atk_z) if T.atk_z != 0.0 else 1.0; var yakin := dur > 2.0 and dur < OFS_DONDUR + 0.4
++	var hp := Vector3(lx, 3.4, T.atk_z - sz * 9.0) if yakin else Vector3(lx - T.d * 1.5, 11.0, -sz * (SAHA_Z + 9.0)); var hl := Vector3(lx, 0.7, T.atk_z) if yakin else Vector3(lx, 0.5, T.atk_z * 0.4)
++	if not TEK.has("ok"): TEK["ok"] = [hp, hl]
++	var k := minf(1.0, dt * 2.6); TEK.ok = [TEK.ok[0].lerp(hp, k), TEK.ok[1].lerp(hl, k)]
++	return [TEK.ok[0], TEK.ok[1], 42.0]
++func _ofs_cizgiler(T: Dictionary):
++	for c in _var_cizgi: c.queue_free()
++	_var_cizgi = [_cizgi(T.sav_x, Color("#2ec4ff")), _cizgi(T.atk_x, Color("#ff3b3b"))]
++	for x in [[T.atk_x, T.atk_z, Color("#ff3b3b")], [T.sav_x, T.sav_z, Color("#2ec4ff")]]:
++		var m := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.55; tm.outer_radius = 0.72; tm.rings = 28; m.mesh = tm; m.scale.y = 0.05; var mt := StandardMaterial3D.new(); mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; mt.albedo_color = x[2]; m.material_override = mt
++		m.position = Vector3(x[0], 0.05, x[1]); add_child(m); _var_cizgi.append(m)
++func _ofs_cizgi_sil():
++	for c in _var_cizgi: c.queue_free()
++	_var_cizgi = []
++func _ofs_tekrar_adim(dt: float):
++	var T: Dictionary = TEK.ofs; var onceki := int(TEK.kf) if TEK.has("bir") else -1; TEK["bir"] = true; var gec: bool = TEK.get("gec", false)
++	if ag_rol == "host" and int(T.takim) == 1 and _uzak.get("c") is Dictionary and _uzak_yeni(_uzak.c, "tgec") > 0: gec = true
++	if TEK.kf >= T.dur_kare and TEK.dur < OFS_DONDUR:
++		if TEK.dur == 0.0: _ofs_cizgiler(T); hud.var_kutu = ""; hud.var_bant = "OFSAYT"; hud.var_alt = ("Fark %.2f m · %s önde" % [maxf(0.05, T.fark), T.ad]).replace(".", ","); hud.var_renk = Color("#d8443a")
++		TEK.dur += dt; TEK.kf = T.dur_kare; if onceki != int(TEK.kf) or TEK.dur <= dt: _kayit_kare(TEK.kf, onceki, 0.0)
++	else: TEK.kf = minf(TEK.kf + dt * KAYIT_HZ * 0.55, _kayit.size() - 1.0); _kayit_kare(TEK.kf, onceki, 0.55)
++	TEK.kam = _ofs_kamera(T, TEK.dur, dt)
++	if TEK.kf >= _kayit.size() - 1 or gec:
++		TEK["bitiyor"] = true; _tekrar_dugme(false); var r: Array = _boya_renk[-T.takim]
++		gecis().oynat(r[0], r[1], func(): if durum == "tekrar" and TEK.has("ofs"): _ofs_tekrar_bitir())
++func _ofs_tekrar_bitir():   # oyuncular serbest vuruş düzenine döner
++	var E := TEK; _ofs_cizgi_sil(); _kayit = E.kayit; TEK = {}; hud.var_kutu = "VAR"; hud.var_bant = ""; hud.var_alt = ""; hud.var_ekran = false; hud.tekrar_gizle = false; hud.ekran_etiket = "VAR · TEKRAR"; hud.pas_bas = false; hud.sut_birakti = -1.0; halka.visible = true
++	for i in mini(oyuncular.size(), E.geri.size()): var q = oyuncular[i]; q.an_birak(); q.visible = not q.dis; q.position = E.geri[i][0]; q.rotation.y = E.geri[i][1]; q.hiz = E.geri[i][2]
++	for x in E.hk: x[0].position = x[1]; x[0].rotation.y = x[2]
++	top.position = E.top[0]; top.hiz = E.top[1]; top.sahip = E.top[2]; durum = "duran"; durum_sure = E.sure
++	kamera.position = Vector3(clampf(top.position.x, -46, 46), 14.5, 39.0); _kam_hedef = Vector3(kamera.position.x, 0, -2); kamera.fov = 29.0
++	if has_meta("test_ofs"): print("SENARYO OFSAYT TEKRARI BITTI durum=%s atici=%s" % [durum, duran_oyuncu != null])
+ 
+ # Her karede topa son dokunanı izler: ofsayt, dolaylı serbest vuruş ve asist için (saha.html topaDokundu)
+ func _dokunus_izle():
+@@ -2570,7 +2687,8 @@ func _mac_sonu_paneli():
+ func _mactan_cik():
+ 	if toren != null and toren.aktif: toren.bitis = Callable(); toren.bitir()
+ 	if toren != null and toren.konukta: toren.konuk_bitir()
+-	if oncesi != null and oncesi.acik: oncesi.kapat()
++	if oncesi != null and (oncesi.acik or oncesi.visible): oncesi.kapat()
++	if _gecis != null and _gecis.layer > 4: _gecis.iptal()
+ 	for o in oyuncular: o.visible = true
+ 	hud.gol_bant = {}; hud.deg_bant = []
+ 	if has_meta("korner_atici"): remove_meta("korner_atici")
+@@ -4023,6 +4141,9 @@ func _var_faul_test(tur: String):
+ # ═════════ GOL TEKRARI (saha.html tekrarBasla): son ~3,3 sn 0,4 hızla; Pas ya da Şut ile geçilir; Ayarlar > Gol tekrarı ═════════
+ var TEK := {}
+ var _gecis
++# Ekranlar arası geçiş (maça giriş, tünelden santraya): menünün ve maç öncesi ekranının da üstünü örter
++func gecisle(orta: Callable):
++	var r: Array = _boya_renk[1]; gecis().oynat(r[0], r[1], orta); _gecis.layer = 9
+ func gecis():
+ 	if _gecis == null: _gecis = preload("res://scripts/gecis.gd").new(); add_child(_gecis)
+ 	return _gecis
+@@ -4050,7 +4171,7 @@ func _tekrar_dugme(goster: bool):
+ 	var atan: int = _konuk_golcu if ag_rol == "konuk" else -int(get_meta("gol_yiyen", -1))
+ 	var gecer: bool = ag_rol == "" or (atan == 1) == (ag_rol == "host")
+ 	_tek_gec.visible = gecer; _tek_kart.get_parent().visible = ag_rol != ""
+-	_tek_kart.text = ("Tekrarı geçebilirsin" if gecer else "Rakip izliyor · tekrarı golü atan taraf geçebilir")
++	_tek_kart.text = ("Tekrarı geçebilirsin" if gecer else ("Rakip izliyor · tekrarı serbest vuruşu kazanan taraf geçebilir" if TEK.has("ofs") else "Rakip izliyor · tekrarı golü atan taraf geçebilir"))
+ 	_tek_kat.visible = true
+ 
+ func _gol_tekrar_basla() -> bool:
+@@ -4085,6 +4206,7 @@ func _tekrar_aci(u: float, xs: float, zs: float, b: Vector3) -> Array:
+ 
+ func _gol_tekrar_adim(dt: float):
+ 	if TEK.get("bekle", false) or TEK.get("bitiyor", false): return
++	if TEK.has("ofs"): _ofs_tekrar_adim(dt); return
+ 	var onceki := int(TEK.kf) if TEK.has("bir") else -1
+ 	TEK["bir"] = true
+ 	TEK.kf = minf(TEK.kf + dt * KAYIT_HZ * 0.4, _kayit.size() - 1.0)
+@@ -4757,10 +4879,11 @@ func _ag_host_adim(dt: float):
+ 		"gk": gk,
+ 		"lb": [1 if _baski_kosulu(kontrol2) else 0, 1 if (kontrol2 and top.sahip == kontrol2) else 0, 1 if _kaleci_cik_kosulu(-1) else 0, 1 if (top.sahip != null and top.sahip.takim == -1) else 0, int(round(kontrol2.kond)) if kontrol2 else 100, 1 if kontrol2 and kontrol2.kond < 20.0 else 0],
+ 		"vg": 1 if VAR.get("faz", "") == "gecis" else 0,
+-		"vb": {"b": hud.var_bant, "a": hud.var_alt, "c": "#" + hud.var_renk.to_html(false), "e": "VAR"} if hud.var_bant != "" else 0,
++		"vb": {"b": hud.var_bant, "a": hud.var_alt, "c": "#" + hud.var_renk.to_html(false), "e": hud.var_kutu} if hud.var_bant != "" else 0,
+ 		"hv": _hava_aktif(),
+ 		"msj": hud.mesaj if hud.mesaj_sure > 0.0 else "",
+ 	}
++	if durum == "tekrar" and TEK.has("ofs"): var oT: Dictionary = TEK.ofs; p["of"] = [_y2(oT.sav_x), _y2(oT.atk_x), _y2(oT.atk_z), _y2(oT.sav_z), oT.d, 1 if TEK.dur > 0.0 else 0, _y2(TEK.dur)]
+ 	if tr:   # tören: konuk aynı kamerayı ve kadro kartını görür
+ 		var kb: Vector3 = -kamera.global_transform.basis.z; var kp: Vector3 = kamera.position
+ 		p["tr"] = {"k": [_y2(kp.x), _y2(kp.y), _y2(kp.z), snappedf(kb.x, 0.001), snappedf(kb.y, 0.001), snappedf(kb.z, 0.001), _y2(kamera.fov)], "ka": toren.kart_takim, "ks": 1 if toren._kes else 0}
+@@ -4900,10 +5023,17 @@ func _konuk_adim(dt: float):
+ 			halka.visible = not tk; _tekrar_dugme(tk); hud.var_ekran = tk; hud.tekrar_gizle = tk; hud.ekran_etiket = "TEKRAR" if tk else "VAR · TEKRAR"
+ 			TEK = {"kam": [kamera.position, top.position], "xs": sign(top.position.x) if absf(top.position.x) > 0.01 else 1.0, "zs": sign(top.position.z) if absf(top.position.z) > 0.01 else 1.0} if tk else {}
+ 			if not tk: kamera.position = Vector3(0, 14.5, 39.0); _kam_hedef = Vector3(0, 0, -2); kamera.fov = 29.0)
+-	if tk and TEK.has("xs"): TEK.kam = _tekrar_aci(float(S.get("tu", 0.0)), TEK.xs, TEK.zs, top.position)
++	var of = S.get("of")
++	if tk and TEK.has("xs") and of is Array and of.size() >= 7:   # ofsayt tekrarı: aynı çizgiler ve açılar
++		var oT := {"sav_x": float(of[0]), "atk_x": float(of[1]), "atk_z": float(of[2]), "sav_z": float(of[3]), "d": float(of[4])}
++		if int(of[5]) == 1 and not TEK.has("ciz"): TEK["ciz"] = true; _ofs_cizgiler(oT); set_meta("konuk_ofs", true)
++		TEK.kam = _ofs_kamera(oT, float(of[6]), dt)
++	elif has_meta("konuk_ofs"): remove_meta("konuk_ofs"); _ofs_cizgi_sil()
++	if tk and TEK.has("xs") and not (of is Array): TEK.kam = _tekrar_aci(float(S.get("tu", 0.0)), TEK.xs, TEK.zs, top.position)
+ 	_konuk_hava(String(S.get("hv", "")))
+ 	var vb = S.get("vb")
+ 	hud.var_bant = String(vb.get("b", "")) if vb is Dictionary else ""; hud.var_alt = String(vb.get("a", "")) if vb is Dictionary else ""
++	hud.var_kutu = String(vb.get("e", "VAR")) if vb is Dictionary else "VAR"
+ 	if vb is Dictionary and String(vb.get("c", "")) != "": hud.var_renk = Color(String(vb.c))
+ 	var msj := String(S.get("msj", ""))
+ 	if msj != "" and msj != _ag_duran_imza: _ag_duran_imza = msj; hud.goster(msj, 1.4)
+diff --git a/godot/scripts/gecis.gd b/godot/scripts/gecis.gd
+index 14624be..5ea527b 100644
+--- a/godot/scripts/gecis.gd
++++ b/godot/scripts/gecis.gd
+@@ -17,7 +17,7 @@ func _ready():
+ 
+ func oynat(r1: Color, r2: Color, orta_: Callable):
+ 	if t >= 0.0 and orta.is_valid(): var f := orta; orta = Callable(); f.call()   # süren geçişin işi kaybolmasın
+-	orta = orta_; t = 0.0; visible = true
++	orta = orta_; t = 0.0; visible = true; layer = 4
+ 	_m.set_shader_parameter("r1", r1); _m.set_shader_parameter("r2", r2); _m.set_shader_parameter("en", _c.size.x / maxf(1.0, _c.size.y)); _m.set_shader_parameter("p", 0.0)
+ 	get_tree().call_group("ses", "gecis")
+ 
+diff --git a/godot/scripts/giris.gd b/godot/scripts/giris.gd
+index edd8c9f..8511165 100644
+--- a/godot/scripts/giris.gd
++++ b/godot/scripts/giris.gd
+@@ -64,7 +64,7 @@ func kur(v):
+ 	veri = v
+ 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ 	mouse_filter = Control.MOUSE_FILTER_STOP
+-	var zemin := ColorRect.new(); zemin.color = ZEMIN; zemin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(zemin)
++	var zemin := ColorRect.new(); zemin.color = ZEMIN; zemin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); zemin.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(zemin)   # (27 Ara) zemin dokunuşu yutuyordu: "ekrana dokununca giriş" hiç çalışmıyordu
+ 	arka = TextureRect.new(); arka.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ 	arka.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; arka.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+ 	arka.texture = load("res://assets/arayuz/giris.jpg"); arka.mouse_filter = Control.MOUSE_FILTER_IGNORE
+@@ -301,7 +301,9 @@ func _menu_kapat():
+ 
+ func _dokun():
+ 	if _mesgul: return
++	_mesgul = true
+ 	while _denetliyor: await get_tree().process_frame
++	_mesgul = false
+ 	if veri.hatirlanan_ad() == "": _menu_ac(); return   # kayıtlı hesap yok: menü açılır (saha.html gsDokun)
+ 	_mesgul = true; ipucu.text = "Giriş yapılıyor…"
+ 	var r: Dictionary = await veri.kayitli_giris()
+diff --git a/godot/scripts/hizmet.gd b/godot/scripts/hizmet.gd
+index 553deef..d99c50b 100644
+--- a/godot/scripts/hizmet.gd
++++ b/godot/scripts/hizmet.gd
+@@ -89,7 +89,7 @@ func _process(dt: float):
+ var _tazele_t := 90.0
+ func _tazele():   # kökte canlı dinlenen seyrek değişen veriler: aktif lig ve takımlar, geri bildirim yanıtı, sürüm notları
+ 	if veri.durum != "hazir": return
+-	if await veri.lig_tazele() and ana.menu and not ana.oyun_acik: ana.menu.tazele()
++	if await veri.lig_tazele() and ana.menu and not ana.oyun_acik: ana.menu.tazele_arka()
+ 	if ana.menu: ana.menu.ek.gb_yanit(true)
+ 	_surum_notlari()
+ func _surum_notlari():
+@@ -122,7 +122,7 @@ func gunluk_odul():
+ 		g[P + "para"] = {".sv": {"increment": tutar}}; g[P + "paraKanit"] = {"tur": "gunluk", "ref": "gunluk_" + bg, "tutar": tutar, "ts": ts}
+ 	if await veri._guncelle(g):
+ 		veri.kayit["gunluk"] = {"son": bg, "gun": gn, "seri": seri, "tutar": tutar}; veri.kayit["para"] = float(veri.kayit.get("para", 0)) + tutar
+-		if ana.menu: ana.menu.tazele()
++		if ana.menu: ana.menu.tazele_arka()
+ 		bildir("Günlük giriş ödülü · %d. gün · +%d SL" % [seri, tutar])
+ 	else: kayit("saha_ag", "veri", "gunlukOdul: yazılamadı", {"anlami": "Günlük ödül yatırılamadı."})
+ 
+diff --git a/godot/scripts/hud.gd b/godot/scripts/hud.gd
+index e285bd8..a87b584 100644
+--- a/godot/scripts/hud.gd
++++ b/godot/scripts/hud.gd
+@@ -61,6 +61,7 @@ var _duzen_tmp := {}
+ var _surukle := ""
+ signal duzen_bitti(kaydet: bool, veri: Dictionary)
+ const DUZEN_OGELER := ["stick", "sut", "pas", "kos", "mud", "kay"]      # maç içi kamera düğmesi (saha.html kamBtn / V tuşu)
++var var_kutu := "VAR"
+ var var_bant := ""          # adım 8d: VAR bandı (skorun altında)
+ var var_alt := ""
+ var var_renk := Color("#8b5cf6")
+@@ -394,7 +395,7 @@ func _draw():
+ 		var br := Rect2(Vector2((size.x - bw) * 0.5, 62 * o), Vector2(bw, 52 * o))
+ 		draw_rect(br, Color(0.04, 0.05, 0.08, 0.9))
+ 		draw_rect(Rect2(br.position, Vector2(56 * o, br.size.y)), var_renk)
+-		draw_string(_font, br.position + Vector2(8 * o, 33 * o), "VAR", HORIZONTAL_ALIGNMENT_CENTER, 40 * o, int(17 * o), Color.WHITE)
++		draw_string(_font, br.position + Vector2(8 * o, 33 * o), var_kutu, HORIZONTAL_ALIGNMENT_CENTER, 40 * o, int(17 * o), Color.WHITE)
+ 		draw_string(_font, br.position + Vector2(68 * o, 23 * o), var_bant, HORIZONTAL_ALIGNMENT_LEFT, -1, bs, Color.WHITE)
+ 		draw_string(_font, br.position + Vector2(68 * o, 42 * o), var_alt, HORIZONTAL_ALIGNMENT_LEFT, -1, as_, Color(1, 1, 1, 0.72))
+ 	# penaltı atışları tablosu (saha.html penTablo): ekranın üstünde ortada
+diff --git a/godot/scripts/mac_ekran.gd b/godot/scripts/mac_ekran.gd
+index 7929afa..22a9cfe 100644
+--- a/godot/scripts/mac_ekran.gd
++++ b/godot/scripts/mac_ekran.gd
+@@ -128,10 +128,13 @@ func _cik_sor():
+ 
+ # ── OYUNCU DEĞİŞİKLİĞİ ──
+ func degisim(geri: Callable):
+-	_geri = geri; _sec_saha = null; _sec_yedek = -1
++	_geri = geri; _sec_saha = null; _sec_yedek = -1; _kay = [0, 0]
+ 	_degisim_ciz("")
+ 
++var _kay := [0, 0]   # listelerin kaydırma yeri: seçim yapınca liste en üste dönmesin
++var _kay_k := [null, null]
+ func _degisim_ciz(mesaj: String):
++	for i in 2: if is_instance_valid(_kay_k[i]) and _sec_saha != null or _sec_yedek >= 0: if is_instance_valid(_kay_k[i]): _kay[i] = _kay_k[i].scroll_vertical
+ 	var bekleyen: Array = ana.deg_kuyruk.filter(func(k): return k.p.takim == ana.benim_no())
+ 	var tk: int = ana.benim_no(); var kalan: int = ana.deg_hak[tk] - bekleyen.size()
+ 	var v := _cerceve("Oyuncu değişikliği · kalan hak %d" % kalan, 860)
+@@ -144,7 +147,7 @@ func _degisim_ciz(mesaj: String):
+ 	var sl := VBoxContainer.new(); sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sk.add_child(sl)
+ 	for o in (ana.ev if tk == 1 else ana.dep):
+ 		if o.dis or bekleyen.any(func(k): return k.p == o): continue
+-		var b := _buton("%s  %s%s" % [o.forma_no, o.ad if o.ad != "" else "Oyuncu", "  ▮" if o.sari > 0 else ""], o == _sec_saha, func(): _sec_saha = o; _degisim_ciz(""), 15)
++		var b := _buton("%s  %s%s%s" % [o.forma_no, o.ad if o.ad != "" else "Oyuncu", "  · " + String(veri_mevki(o)) if veri_mevki(o) != "" else "", "  ▮" if o.sari > 0 else ""], o == _sec_saha, func(): _sec_saha = o; _degisim_ciz(""), 15)
+ 		sl.add_child(b)
+ 	var sag := VBoxContainer.new(); sag.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(sag)
+ 	sag.add_child(_e("GİRECEK (kulübe)", 13, SOLUK))
+@@ -157,6 +160,8 @@ func _degisim_ciz(mesaj: String):
+ 		var ii := i
+ 		sr.add_child(_buton("%s  %s  · %s" % [p.get("no", ""), p.get("ad", ""), p.get("mevki", "")], i == _sec_yedek, func(): _sec_yedek = ii; _degisim_ciz(""), 15))
+ 	if mesaj != "": v.add_child(_e(mesaj, 15, KIRMIZI))
++	_kay_k = [sk, sk2]; var ky := _kay.duplicate()
++	(func(): await get_tree().process_frame; for i in 2: if is_instance_valid([sk, sk2][i]): [sk, sk2][i].scroll_vertical = ky[i]).call()
+ 	var alt := HBoxContainer.new(); alt.add_theme_constant_override("separation", 10); v.add_child(alt)
+ 	degisimde = true
+ 	var b1 := _buton("← Geri", false, func(): _geri.call()); b1.size_flags_horizontal = Control.SIZE_EXPAND_FILL; alt.add_child(b1)
+@@ -164,6 +169,7 @@ func _degisim_ciz(mesaj: String):
+ 	b2.disabled = _sec_saha == null or _sec_yedek < 0 or kalan <= 0
+ 	alt.add_child(b2)
+ 
++func veri_mevki(o) -> String: var h = ana.veri.havuz.get(o.havuz_id) if String(o.havuz_id) != "" else null; return String(h.get("mevki", "")) if h is Dictionary else ""
+ func _degistir():
+ 	if ana.ag_rol == "konuk": ana.konuk_degisim(_sec_saha, ana.yedekler[-1][_sec_yedek]); _geri.call(); return
+ 	var h: String = ana.degisim_iste(_sec_saha, _sec_yedek)
+diff --git a/godot/scripts/mac_oncesi.gd b/godot/scripts/mac_oncesi.gd
+index c4b8992..6d771c9 100644
+--- a/godot/scripts/mac_oncesi.gd
++++ b/godot/scripts/mac_oncesi.gd
+@@ -64,7 +64,8 @@ func _logo_koy(ar, tid: String):
+ 
+ func _girildi():
+ 	if not acik: return
+-	kapat(); _gir.call()
++	acik = false; if is_instance_valid(_gb): _gb.disabled = true   # ekran, geçiş görüntüyü örtünce kapanır
++	ana.gecisle(func(): kapat(); _gir.call())
+ 
+ func kapat():
+ 	acik = false; visible = false
+diff --git a/godot/scripts/menu.gd b/godot/scripts/menu.gd
+index 4c311fb..611b37c 100644
+--- a/godot/scripts/menu.gd
++++ b/godot/scripts/menu.gd
+@@ -85,7 +85,7 @@ func _serit_tazele():
+ 	for c in _serit.get_children(): c.queue_free()
+ 	_serit.visible = false
+ 	var ben := String(veri.kayit.get("takimId", ""))
+-	if ben == "": return
++	if ben == "" or String(veri.kayit.get("durum", "")) != "onayli": return   # onay bekleyen hesaba maç şeridi çıkmaz
+ 	var gor = ayarlar.al("hazirGor", {}); if not (gor is Dictionary): gor = {}
+ 	var aday := []
+ 	for id in veri.fikstur:
+@@ -124,6 +124,39 @@ func _bildir(m: String):
+ func _ana_sekme() -> String:
+ 	return "takim" if GIZLI.get("lig", false) else "lig"
+ 
++# Kart sürüklenirken parmak ekranın üst / alt kenarına gelince sayfa kayar (yedekten kaleciye, sahadan kadro dışına taşınabilsin)
++# Sürükleme boyunca sayfa sabittir: kaydırma alanı da parmağı izlediği için hedef kart altından kayıyor, oyuncu başka yere düşüyordu.
++var _parmak_y := 0.0
++var _kilit := -1.0
++func _sayfa_kay() -> ScrollContainer:
++	for c in icerik.get_children(): if c is ScrollContainer and not c.is_queued_for_deletion(): return c
++	return null
++func _input(e): if e is InputEventMouse or e is InputEventScreenDrag or e is InputEventScreenTouch: _parmak_y = e.position.y
++var _kenar_sn := 0.0
++var _kenar_izin := false   # kart zaten kenardaysa sayfa kendiliğinden kaymaz; parmak önce içeri girmeli
++func kart_basildi(): var c := _sayfa_kay(); _kilit = c.scroll_vertical if c else 0.0; _kenar_izin = false; _kenar_sn = 0.0
++func _process(dt):
++	_sayaclar(dt)
++	if _tz_bekle: _tz_iz = 0; if tazele_sessiz(): _tz_bekle = false
++	if not is_visible_in_tree() or not get_viewport().gui_is_dragging(): return
++	var b := get_viewport_rect().size.y; var h := 0.0; var c := _sayfa_kay(); if c == null: return
++	if _kilit < 0.0: _kilit = c.scroll_vertical
++	if _parmak_y < 100.0: h = -clampf((100.0 - _parmak_y) / 40.0, 0.2, 1.0)
++	elif _parmak_y > b - 50.0: h = clampf((_parmak_y - b + 50.0) / 40.0, 0.2, 1.0)
++	if h == 0.0: _kenar_izin = true; _kenar_sn = 0.0
++	else: _kenar_sn += dt
++	if not _kenar_izin or _kenar_sn < 0.3: h = 0.0
++	_kilit = clampf(_kilit + h * 620.0 * dt, 0.0, maxf(0.0, c.get_child(0).size.y - c.size.y)); c.scroll_vertical = int(_kilit)
++# Arka plandaki 15 sn'lik yenileme: yalnız veri değiştiyse ve parmak ekranda değilken (sürükleme ya da kaydırma yarıda kesilmesin)
++var _tz_iz := 0
++func tazele_sessiz() -> bool:
++	if get_viewport().gui_is_dragging() or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or _mesgul: return false
++	var od := get_viewport().gui_get_focus_owner(); if od is LineEdit or od is TextEdit: return false   # yazı yazılırken sayfa yenilenmez (klavye kapanıyordu)
++	var iz := str([veri.kayit, veri.havuz, veri.durum]).hash()
++	if iz == _tz_iz: return false
++	_tz_iz = iz; tazele(); return true
++var _tz_bekle := false
++func tazele_arka(): _tz_bekle = true   # arka plan olayları: sayfa, parmak ve klavye boşalınca yenilenir
+ func tazele():
+ 	for c in _profil_k.get_children(): _profil_k.remove_child(c); if c != alt_bilgi: c.queue_free()
+ 	var ad: String = String(veri.ad)
+@@ -223,8 +256,16 @@ func _kaydir() -> ScrollContainer:
+ 	var kay := ScrollContainer.new(); kay.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; kay.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+ 	var v := VBoxContainer.new(); v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.add_theme_constant_override("separation", 14); kay.add_child(v)
+ 	var k := sekme; var y: int = int(_kay_y.get(k, 0))
+-	(func(): if is_instance_valid(kay): kay.scroll_vertical = y; kay.get_v_scroll_bar().value_changed.connect(func(d): _kay_y[k] = int(d))).call_deferred()
+-	return kay
++	_kay_kur.call_deferred(kay, k, y); return kay
++# Yerleşim bitmeden verilen yer 0'a kırpılıyordu (şablon kaydedince sayfa başa atlıyordu): içerik ölçülünce yeniden verilir, ancak sonra kayda alınır
++func _kay_kur(kay: ScrollContainer, k: String, y: int):
++	for i in 6:
++		if not is_instance_valid(kay) or kay.is_queued_for_deletion() or not kay.is_inside_tree(): return
++		kay.scroll_vertical = y
++		if i > 0 and kay.scroll_vertical >= y: break
++		await get_tree().process_frame
++	if not is_instance_valid(kay) or kay.is_queued_for_deletion(): return
++	kay.get_v_scroll_bar().value_changed.connect(func(d): if is_instance_valid(kay) and not kay.is_queued_for_deletion(): _kay_y[k] = int(d))
+ 
+ # Bölmeli seçici (.sh-alt)
+ func _alt_sekme(l: Array, secili: String, f: Callable, gen := 0) -> Control:
+@@ -377,7 +418,7 @@ class KdKart extends Control:
+ 	func _init(): mouse_filter = Control.MOUSE_FILTER_PASS
+ 	func _gui_input(e):
+ 		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+-			if e.pressed: set_meta("bas", e.global_position)
++			if e.pressed: set_meta("bas", e.global_position); menu.kart_basildi()
+ 			elif has_meta("bas") and e.global_position.distance_to(get_meta("bas")) < 12.0 and not get_viewport().gui_is_dragging(): remove_meta("bas"); accept_event(); menu._dokun_kart(anahtar)
+ 	func _get_drag_data(_p):
+ 		if not dolu: return null
+@@ -600,7 +641,12 @@ func _takas(a: String, b: String):
+ 				if x[2] != "": yed[j] = x[2]
+ 				else: yed.remove_at(j)
+ 		elif x[0] == "yedekbos" and x[2] != "" and yed.size() < 7: yed.append(x[2])
+-	var gor := {}; var i2 := ilk.map(func(q): var t := String(q) if q != null else ""; if t == "" or gor.has(t): return ""; gor[t] = 1; return t)
++	var gor := {}; var i2 := []
++	for q in ilk:   # (27 Ara) tek satırlık lambda her yeri boş döndürüyordu: her yer değişiminde ilk 11 siliniyordu
++		var t := String(q) if q != null else ""
++		if gor.has(t): t = ""
++		if t != "": gor[t] = 1
++		i2.append(t)
+ 	var y2 := []
+ 	for q in yed: if q != null and String(q) != "" and not gor.has(q): gor[q] = 1; y2.append(q)
+ 	_secili = ""
+@@ -866,7 +912,9 @@ func _satir(metin: String, alt: String, rozet: String, dugme: String, f: Callabl
+ 		p.mouse_filter = MOUSE_FILTER_PASS
+ 		p.gui_input.connect(func(e):
+ 			if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+-				if e.pressed: p.set_meta("bas", e.global_position)
++				if e.pressed:   # satırdaki düğmeye basılınca oyuncu bilgisi de açılmasın (iki pencere üst üste geliyordu)
++					p.remove_meta("bas") if p.has_meta("bas") else null
++					if not p.find_children("*", "Button", true, false).any(func(d): return d.get_global_rect().grow(4).has_point(e.global_position)): p.set_meta("bas", e.global_position)
+ 				elif p.has_meta("bas") and e.global_position.distance_to(p.get_meta("bas")) < 12.0: p.remove_meta("bas"); get_tree().call_group("ses", "tus"); _oyuncu_detay(ekst.id))
+ 	if ars:
+ 		var ap := PanelContainer.new(); ap.add_theme_stylebox_override("panel", T.kutu(Color("#ffd84a", 0.16), 7, Color(0, 0, 0, 0), 9, 1)); var ai := HBoxContainer.new(); ai.add_theme_constant_override("separation", 5); ap.add_child(ai); ai.add_child(T.ikon("terazi", 15, Color("#f2c230"))); ai.add_child(T.yazi("Açık artırma", 16, Color("#f2c230"), T.Y8)); uh.add_child(ap)
+@@ -890,7 +938,6 @@ func _kadro_yeri(id: String) -> Array:   # sahaKadroDurumu: [ad, renk, satılın
+ 	if h.ilk11.has(id): return ["İlk 11", Color("#34b36b"), "Satış tamamlanınca ilk 11'deki yeri boş kalır."]
+ 	if h.yedek.has(id): return ["Yedek", Color("#3d8ee8"), "Satış tamamlanınca yedek kulübesinden çıkar."]
+ 	return ["Kadro dışı", Color("#8a96a3"), ""]
+-func _process(dt): _sayaclar(dt)
+ var _sayac_t := 0.0
+ func _sayaclar(dt: float):   # satış ve açık artırma geri sayımları saniyede bir akar
+ 	_sayac_t += dt
+@@ -971,7 +1018,7 @@ func _al_sor(id: String):
+ 		["Takıma katılınca değeri", "%s SL (-%d)" % [_binlik(int(max(0.0, fiyat - kayip))), int(min(kayip, fiyat))]], ["Bakiyen (imzadan sonra)", "%s SL" % _binlik(int(para - fiyat))],
+ 		["Oynadığı maç", ("%d maç" % int(o.macSayisi)) if float(o.get("macSayisi", 0)) > 0 else "henüz yok"]],
+ 		"Değeri, takımında oynadıkça performansına göre yükselir ya da düşer. Bu oyuncuyla sözleşme imzalansın mı?", "Evet")
+-	if ok: await _islem(veri.satin_al(id))
++	if ok: await _islem(veri.satin_al.bind(id))
+ 
+ func _tr_sat(l: VBoxContainer):
+ 	var H: Dictionary = veri.havuz; var P: String = veri.profil
+@@ -1018,7 +1065,7 @@ func _teklif_sor(id: String):
+ 	sp.custom_minimum_size = Vector2(0, 42); ek.add_child(sp)
+ 	var ok: bool = await _onay("⚖ Açık artırma · " + String(o.get("ad", "")), [["En az teklif", "%s SL" % _binlik(int(mn))], ["Kalan süre", veri.artirma_kalan(o)], ["Bakiyen", "%s SL" % _binlik(int(para))]],
+ 		"Süre bitince en yüksek teklifi veren oyuncuyu alır; bedel o an bakiyesinden düşer.", "Teklif ver", false, ek)
+-	if ok: await _islem(veri.artirma_teklif(id, sp.value))
++	if ok: await _islem(veri.artirma_teklif.bind(id, sp.value))
+ 
+ func _sure_bicim(ms: float) -> String:
+ 	var sn := int(max(0.0, ms) / 1000.0)
+@@ -1031,22 +1078,23 @@ func _sat_sor(id: String):
+ 		var ilk: bool = veri.kadro_ham().ilk11.has(id)
+ 		if await _onay("Kadrodan çıkar · " + String(o.get("ad", "")), [["Değer", "0 SL (başlangıç kadrosu)"]],
+ 			"Başlangıç kadrosundan geldiği için SL kazandırmaz. İşlem anında yapılır, geri alınamaz." + (" Oyuncu ilk 11'inde: yeri boş kalır." if ilk else ""), "Çıkar", true):
+-			await _islem(veri.baslangic_cikar(id))
++			await _islem(veri.baslangic_cikar.bind(id))
+ 		return
+ 	var f: int = veri.satis_degeri(o)
+ 	if await _onay("Satışa çıkar · " + String(o.get("ad", "")), [["Kadrodaki yeri", _kadro_yeri(id)[0]], ["Satış değeri", "%s SL" % _binlik(f)], ["Alış fiyatı", "%s SL" % _binlik(int(o.get("alisFiyat", 0)))],
+ 		["Oynadığı maç", ("%d maç" % int(o.macSayisi)) if float(o.get("macSayisi", 0)) > 0 else "hiç oynamadı"]], "1 saat içinde satılır; o süre içinde iptal edebilirsin.%s Bu oyuncu satışa çıkarılsın mı?" % (("\n%s: %s\n" % [_kadro_yeri(id)[0], _kadro_yeri(id)[2]]) if _kadro_yeri(id)[2] != "" else ""), "Satışa çıkar"):
+-		await _islem(veri.satisa_cikar(id))
++		await _islem(veri.satisa_cikar.bind(id))
+ 
+-func _iptal(id: String): await _islem(veri.satis_iptal(id))
++func _iptal(id: String): await _islem(veri.satis_iptal.bind(id))
+ 
+-func _islem(s) -> void:
++func _islem(s: Callable) -> void:   # işlev bağlanarak verilir: çağrılmış hâli verilince Godot sonucu beklemeden keser, liste yenilenmezdi
+ 	_mesgul = true
+ 	if _bilgi: _bilgi.text = "İşleniyor…"
+-	var r: Dictionary = await s
++	var r: Dictionary = await s.call()
+ 	_mesgul = false
+ 	tazele()
+ 	if _bilgi: _bilgi.text = r.mesaj
++	_bildir(String(r.mesaj))   # sonuç listenin altında kalıp görünmüyordu
+ 
+ func _tr_piyasa(l: VBoxContainer):
+ 	if Time.get_unix_time_from_system() - _piyasa_ts > 20.0:
+diff --git a/godot/scripts/menu_ek.gd b/godot/scripts/menu_ek.gd
+index 89528ba..1121045 100644
+--- a/godot/scripts/menu_ek.gd
++++ b/godot/scripts/menu_ek.gd
+@@ -94,7 +94,7 @@ func _karar():
+ func durum_metni() -> String:
+ 	if v.durum == "ornek" or OS.get_cmdline_user_args().has("--ornek"): return ""
+ 	if v.durum == "cevrimdisi" and v.hata_tur == "kimlik": return "Bağlantı kimliği alınamadı - Firebase konsolunda Anonim giriş kapalı olabilir. Mağaza ve kadro yüklenemez."
+-	if v.durum == "cevrimdisi" and v.hata_tur == "okuma": return "Veri okunamıyor. Kurallarda oyuncuHavuzu ve kullanicilar dalları tanımlı mı?"
++	if v.hata_tur == "okuma": return "Veri okunamıyor. Kurallarda oyuncuHavuzu ve kullanicilar dalları tanımlı mı?"
+ 	if v.durum == "cevrimdisi" and v.hata_tur.begins_with("giris:"): return "Giriş hatası: " + v.hata_tur.substr(6)
+ 	if v.durum == "cevrimdisi": return "Bağlantı kurulamadı - lig, transfer ve kayıt çalışmaz."
+ 	if v.durum == "baglaniyor": return "Bağlanılıyor…"
+diff --git a/godot/scripts/oyuncu.gd b/godot/scripts/oyuncu.gd
+index f06af2d..60f4802 100644
+--- a/godot/scripts/oyuncu.gd
++++ b/godot/scripts/oyuncu.gd
+@@ -196,6 +196,16 @@ func _bakis(h: float, toplu: bool, dt: float) -> String:
+ 	model.rotation.y = rotate_toward(model.rotation.y, hedef, 7.0 * dt)
+ 	return tur
+ 
++# KALECİ GÖVDESİ TOPA DÖNÜK (saha.html _gkTopaBak): topu yokken yürüdüğü yöne değil topa bakar; yana ve geriye adım atar.
++func _gk_bak(toplu: bool) -> bool:
++	return mevki == "K" and not toplu and not serbest and top_yeri != Vector3.INF and Vector2(top_yeri.x - position.x, top_yeri.z - position.z).length() > 0.6
++# Gövde yönü ile gidiş yönü arasındaki açıya göre ileri / yan / geri koşu
++func _yon_kosu(h: float) -> String:
++	var f := wrapf(rotation.y - atan2(hiz.x, hiz.z), -PI, PI); var e := 0.2 if simdiki == "Geri" or simdiki.begins_with("Yan") else 0.0   # sınırda titremesin
++	if absf(f) < 0.95 - e: return _kosu_turu(h)
++	if absf(f) > 2.3 - (e if simdiki == "Geri" else 0.0): return "Geri" if tip >= 0 else "Kosu_Geri"
++	return ("Yan_Sag" if f > 0.0 else "Yan_Sol") if tip >= 0 else ("Kosu_Geri" if absf(f) > PI / 2.0 else "Kosu")
++
+ func _kosu_ayari(ad: String, h: float):
+ 	var dogal: float = _dogal.get(_an(ad), 2.0)
+ 	var tablo: PackedByteArray = _temas.get(_an(ad), PackedByteArray())
+@@ -277,11 +287,14 @@ func surus(dt: float, hedef: Vector3, toplu: bool):
+ 	if hiz.length() > 0.4:
+ 		var hedef_aci := atan2(hiz.x, hiz.z)
+ 		var donus := (10.0 if hiz.length() < 6.0 else 6.5) * dt
+-		rotation.y = lerp_angle(rotation.y, hedef_aci, clamp(donus, 0.0, 1.0))
++		if not _gk_bak(toplu): rotation.y = lerp_angle(rotation.y, hedef_aci, clamp(donus, 0.0, 1.0))
++	if _gk_bak(toplu): var db := top_yeri - position; rotation.y = lerp_angle(rotation.y, atan2(db.x, db.z), clampf(7.0 * dt, 0.0, 1.0))
+ 	if kilit <= 0.0:
+ 		var h := hiz.length()
+-		if mevki == "K" and h < 1.5:
++		if mevki == "K" and h < (0.6 if _gk_bak(toplu) else 1.5):
+ 			oynat("Kaleci_Bekleme"); _ik_kapat(); _bakis(0.0, toplu, dt)
++		elif h >= 0.6 and _gk_bak(toplu):
++			model.rotation.y = rotate_toward(model.rotation.y, 0.0, 7.0 * dt); _kosu_ayari(_yon_kosu(h), h)
+ 		elif h < 0.6:
+ 			oynat("Atak_Bekleme"); _ik_kapat(); _bakis(0.0, toplu, dt)
+ 		else:
+@@ -419,4 +432,4 @@ func ag_poz(p: Vector3, ry: float, h: float, dt: float):
+ 	if h < 0.6:
+ 		oynat("Kaleci_Bekleme" if mevki == "K" else "Atak_Bekleme"); _ik_kapat()
+ 	else:
+-		_kosu_ayari(_kosu_turu(h), h)
++		_kosu_ayari(_yon_kosu(h) if _gk_bak(false) and hiz.length() > 0.3 else _kosu_turu(h), h)
+diff --git a/godot/scripts/paylas.gd b/godot/scripts/paylas.gd
+index da6ea78..c24d8a1 100644
+--- a/godot/scripts/paylas.gd
++++ b/godot/scripts/paylas.gd
+@@ -19,7 +19,7 @@ static func _gonder(tur: String, m: String, u) -> bool:
+ 	var I = JavaClassWrapper.wrap("android.content.Intent"); if I == null: return false
+ 	var i = I.Intent("android.intent.action.SEND"); i.setType(tur)
+ 	if m != "": i.putExtra("android.intent.extra.TEXT", m)
+-	if u != null: i.putExtra("android.intent.extra.STREAM", u); i.addFlags(1)   # okuma izni
++	if u != null: i.putExtra("android.intent.extra.STREAM", u); i.setClipData(JavaClassWrapper.wrap("android.content.ClipData").newRawUri("", u)); i.addFlags(1)   # okuma izni
+ 	var s = I.createChooser(i, "Paylaş"); if s == null: return false
+ 	if u != null: s.addFlags(1)
+ 	a.startActivity(s)
+diff --git a/godot/scripts/renk_motoru.gd b/godot/scripts/renk_motoru.gd
+index 7169aa0..e6e3b2f 100644
+--- a/godot/scripts/renk_motoru.gd
++++ b/godot/scripts/renk_motoru.gd
+@@ -9,7 +9,7 @@ static func _yukle():
+ 	for k in j.sozluk: _s[duz(k)] = String(j.sozluk[k])
+ static func kategoriler() -> Array: _yukle(); return _kat
+ static func duz(q: String) -> String:
+-	q = q.replace("İ", "i̇").to_lower().strip_edges()
++	q = q.replace("İ", "i").to_lower().strip_edges()
+ 	for x in [["ı", "i"], ["ş", "s"], ["ğ", "g"], ["ü", "u"], ["ö", "o"], ["ç", "c"]]: q = q.replace(x[0], x[1])
+ 	return q
+ static func rgb(h: String) -> Vector3:
+diff --git a/godot/scripts/ses.gd b/godot/scripts/ses.gd
+index 9832908..76fb4cf 100644
+--- a/godot/scripts/ses.gd
++++ b/godot/scripts/ses.gd
+@@ -863,8 +863,10 @@ func tus():
+ 
+ # ── YAĞMUR SESİ (adım 11b): 2 sn'lik yüksek geçirgen beyaz gürültü döngüsü; efekt sesine bağlı ──
+ var _yagmur: AudioStreamPlayer
++var yagmur_izin := false; var yagmur_istek := false
+ func yagmur(ac: bool):
+-	if not ac:
++	yagmur_istek = ac
++	if not ac or not yagmur_izin:
+ 		if _yagmur: _yagmur.stop()
+ 		return
+ 	if _yagmur == null:
+diff --git a/godot/scripts/stadyum.gd b/godot/scripts/stadyum.gd
+index e7a1fa7..1fbcacb 100644
+--- a/godot/scripts/stadyum.gd
++++ b/godot/scripts/stadyum.gd
+@@ -94,7 +94,7 @@ var _fig := []
+ var _fig_mat: ShaderMaterial
+ # Grafik kalitesi: düşükte taraftar figürleri ve kulübe yok (yalnız tribün dokusu); ortada uzak dilimlerde seyrek
+ func kalite(q: String):
+-	var ac := q != "dusuk"
++	var ac := q != "dusuk"; canli_yayin = ac
+ 	for o in _oturan: o.visible = ac
+ 	if ac != figur_acik: figur_acik = ac; if ag and ag.mesh: _figurler(ag.mesh); renk(_r[0], _r[1], _r[2], _r[3])
+ 	for f in _fig: f.multimesh.visible_instance_count = -1 if q == "yuksek" else int(f.multimesh.instance_count * 0.72)
+@@ -196,18 +196,37 @@ func _atlas_ciz():
+ 
+ static func T_yazi(z: Color) -> Color: return Color("#10161d") if z.get_luminance() > 0.45 else Color.WHITE
+ 
++# DEV EKRANLAR (saha.html _stadEkran): üst şerit takım kodları, skor ve süre; altta maç kamerasının canlı yayını. Yayın KOPYADIR: bir önceki
++# karenin orta bölümü ekrana aktarılır, sahne ikinci kez çizilmez. Düşük kalitede yayın yerine büyük skor yazar.
++var _e_yayin: TextureRect
++var _e_atlas: AtlasTexture
++var _e_buyuk: Label
++var _e_kare := 0
++var canli_yayin := true
+ func _ekran_kur():
+ 	var z := ColorRect.new(); z.color = Color("#0a1220"); z.size = Vector2(512, 320); ekran_vp.add_child(z)
++	_e_yayin = TextureRect.new(); _e_yayin.position = Vector2(0, 64); _e_yayin.size = Vector2(512, 256); _e_yayin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; _e_yayin.stretch_mode = TextureRect.STRETCH_SCALE; _e_yayin.visible = false; ekran_vp.add_child(_e_yayin)
+ 	var u := ColorRect.new(); u.color = Color("#12304a"); u.size = Vector2(512, 64); ekran_vp.add_child(u)
+-	var b := T.yazi("CANLI · SAHA", 34, Color.WHITE, T.Y9); b.size = Vector2(512, 64); b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; b.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; ekran_vp.add_child(b)
+ 	for i in 2:
+-		var k := T.yazi(_kod[i], 52, Color.WHITE, T.Y9); k.position = Vector2(20 + i * 312, 86); k.size = Vector2(160, 70); k.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ekran_vp.add_child(k); _e_kod.append(k)
+-	_e_skor = T.yazi("0 - 0", 96, Color("#ffd76a"), T.Y9); _e_skor.position = Vector2(0, 140); _e_skor.size = Vector2(512, 110); _e_skor.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ekran_vp.add_child(_e_skor)
+-	_e_sure = T.yazi("00:00", 40, Color("#9be15d"), T.Y8); _e_sure.position = Vector2(0, 254); _e_sure.size = Vector2(512, 54); _e_sure.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ekran_vp.add_child(_e_sure)
++		var k := T.yazi(_kod[i], 38, Color.WHITE, T.Y9); k.position = Vector2(8 + i * 246, 0); k.size = Vector2(120, 64); k.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; k.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; ekran_vp.add_child(k); _e_kod.append(k)
++	_e_skor = T.yazi("0 - 0", 42, Color("#ffd76a"), T.Y9); _e_skor.position = Vector2(126, 0); _e_skor.size = Vector2(130, 64); _e_skor.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _e_skor.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; ekran_vp.add_child(_e_skor)
++	_e_sure = T.yazi("00:00", 36, Color("#9be15d"), T.Y8); _e_sure.position = Vector2(380, 0); _e_sure.size = Vector2(126, 64); _e_sure.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _e_sure.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; ekran_vp.add_child(_e_sure)
++	_e_buyuk = T.yazi("0 - 0", 130, Color("#ffd76a"), T.Y9); _e_buyuk.position = Vector2(0, 64); _e_buyuk.size = Vector2(512, 256); _e_buyuk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _e_buyuk.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; ekran_vp.add_child(_e_buyuk)
+ 
+ func ekran_yaz(skor: String, sure: String):
+ 	if _e_skor == null or (_e_skor.text == skor and _e_sure.text == sure): return
+-	_e_skor.text = skor; _e_sure.text = sure; ekran_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
++	_e_skor.text = skor; _e_buyuk.text = skor; _e_sure.text = sure; ekran_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
++
++func _yayin_adim():
++	if _e_yayin == null or ag == null: return
++	var ana := get_parent(); var ac: bool = canli_yayin and "oyun_acik" in ana and (ana.oyun_acik or ana.demo) and not get_viewport().disable_3d
++	if _e_yayin.visible != ac:
++		_e_yayin.visible = ac; _e_buyuk.visible = not ac; ekran_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
++		if ac and _e_atlas == null: _e_atlas = AtlasTexture.new(); _e_atlas.atlas = get_viewport().get_texture(); _e_yayin.texture = _e_atlas
++	if not ac: return
++	_e_kare += 1; if _e_kare % 3 != 0: return
++	var b := Vector2(_e_atlas.atlas.get_size()); var g := minf(b.x * 0.52, b.y * 0.62 * 2.0); _e_atlas.region = Rect2((b.x - g) / 2.0, b.y * 0.13, g, g / 2.0)   # göstergelerin dışında kalan orta bölüm
++	ekran_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+ 
+ # Köşe bayrakları ve ön sıradaki sallanan dev bayraklar
+ func _bayraklar():
+@@ -265,6 +284,7 @@ func _led_adim(dt: float):
+ 
+ func _process(dt):
+ 	if not led_dur: _led_adim(dt)
++	_yayin_adim()
+ 	if _cosku_t > 0.0:
+ 		_cosku_t -= dt
+ 		if _cosku_t <= 0.0: _cosku = 0.15; for m in tribun_mat + [_fig_mat]: m.set_shader_parameter("cosku", _cosku); m.set_shader_parameter("cosku_taraf", 0.0)
+diff --git a/godot/scripts/toren.gd b/godot/scripts/toren.gd
+index dee9ee2..6aa5818 100644
+--- a/godot/scripts/toren.gd
++++ b/godot/scripts/toren.gd
+@@ -28,11 +28,11 @@ func kur(a):
+ 	_gec = Button.new(); _gec.text = "Geç  ▶"; _gec.custom_minimum_size = Vector2(118, 52)
+ 	T.dugme_zemin(_gec, T.kutu(Color(0.04, 0.055, 0.07, 0.72), 26, Color(1, 1, 1, 0.35), 24, 8), Color.WHITE, 20, T.Y8)
+ 	_gec.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT); _gec.offset_left = -136; _gec.offset_right = -18; _gec.offset_top = 14; _gec.offset_bottom = 66
+-	_gec.pressed.connect(func(): get_tree().call_group("ses", "tus"); bitir()); _katman.add_child(_gec)
++	_gec.pressed.connect(func(): get_tree().call_group("ses", "tus"); _santraya()); _katman.add_child(_gec)
+ 
+ func basla(tur_: String, bitis_: Callable, kaz := 0):
+ 	if ana.hakem: ana.hakem.visible = true
+-	_kes = false; aktif = true; tur = tur_; bitis = bitis_; t = 0.0; fazT = 0.0; kazanan = kaz; K = []; kart_sira = []; kart_t = -1.0
++	_kapanis = false; _kes = false; aktif = true; tur = tur_; bitis = bitis_; t = 0.0; fazT = 0.0; kazanan = kaz; K = []; kart_sira = []; kart_t = -1.0
+ 	faz = {"giris": "cikis", "ikinci": "cikis", "devre": "donus", "son": "son"}[tur]
+ 	if OS.get_cmdline_user_args().has("--durum-yaz"): print("TOREN basla ", tur)
+ 	_katman.visible = true; ana.hud.visible = false; ana.halka.visible = false
+@@ -135,11 +135,11 @@ func adim(dt: float):
+ 		"cikis":
+ 			if hepsi or t > 26.0:
+ 				if tur == "giris": faz = "isinma"; fazT = 0.0; kart_sira = [1, -1]; kart_t = 1.0
+-				else: bitir(); return
++				else: _santraya(); return
+ 		"isinma":
+ 			_kart_adim(dt)
+ 			if kart_sira.is_empty() and kart_t < 0.0 and fazT > 6.0: faz = "yerlere"; fazT = 0.0
+-		"yerlere": if hepsi or fazT > 12.0: bitir(); return
++		"yerlere": if hepsi or fazT > 12.0: _santraya(); return
+ 		"donus": if hepsi or fazT > 16.0: bitir(); return
+ 		"son": if fazT > 13.0: bitir(); return
+ 	var kn := _kamera_hedef()
+@@ -152,10 +152,16 @@ func adim(dt: float):
+ 	_kp = _kp.lerp(kn[0], minf(1.0, dt * 1.2)); _kb = _kb.lerp(kn[1], minf(1.0, dt * 1.6))
+ 	ana.kamera.position = ana.kamera.position.lerp(_kp, minf(1.0, dt * 1.6)); ana.kamera.fov = lerpf(ana.kamera.fov, 44.0, minf(1.0, dt * 2.0)); ana.kamera.look_at(_kb)
+ 
++# Tünelden santraya: kamera tören yerinden maç yerine yayın geçişiyle atlar
++var _kapanis := false
++func _santraya():
++	if not tur in ["giris", "ikinci"]: bitir(); return
++	if _kapanis: return
++	_kapanis = true; _kes = true; ana.gecisle(func(): if aktif and _kapanis: bitir())
+ func bitir():
+ 	if not aktif: return
+ 	if OS.get_cmdline_user_args().has("--durum-yaz"): print("TOREN bitti %s faz=%s t=%.1f" % [tur, faz, t])
+-	aktif = false; _katman.visible = false; _kart_kapat(); kart_sira = []; kart_t = -1.0
++	_kapanis = false; _kes = false; aktif = false; _katman.visible = false; _kart_kapat(); kart_sira = []; kart_t = -1.0
+ 	for k in K:
+ 		k.o.serbest = false; k.o.position = Vector3(k.o.position.x, 0, k.o.position.z); k.o.kilit = 0.0; k.o.hiz = Vector3.ZERO
+ 		if tur in ["giris", "ikinci"]: k.o.position = k.hedef; k.o.rotation.y = k.ry; k.o.visible = true
+diff --git a/godot/scripts/veri.gd b/godot/scripts/veri.gd
+index f1f03ea..81f1c37 100644
+--- a/godot/scripts/veri.gd
++++ b/godot/scripts/veri.gd
+@@ -276,6 +276,7 @@ func _hesap_ac(p: String, isim: String, kayit_p: Dictionary, d: Dictionary, hati
+ 	if not baglandi:   # kimlik bağı her girişte tazelenir (önce bağ, sonra profildeki authUid)
+ 		if await _db("kimlik/" + uid, {"p": p, "ts": _simdi()}) and String(kayit_p.get("authUid", "")) != uid: await _db("userProfiles/%s/authUid" % p, uid)
+ 	oturum_sakla(hatirla)
++	await hesap_bak()   # Google bağı ve görünen ad (bakım izni) taze girişte de güncel
+ 
+ signal giris_ara(m: String)
+ func isim_sakla(hatirla: bool):   # şifresiz eski hesap: yalnız ad hatırlanır; dokununca şifresiz yeniden girilir
+@@ -337,7 +338,7 @@ func giris(isim: String, sifre: String, hatirla := true) -> Dictionary:
+ func cikis(unut := true):
+ 	var cfg := ConfigFile.new(); cfg.load(OTURUM_DOSYA)
+ 	if unut and cfg.has_section("k"): cfg.erase_section("k"); cfg.save(OTURUM_DOSYA)
+-	_id_token = ""; _yenile_anahtari = ""; kullanici_oturumu = false; profil = ""; ad = ""; uid = ""; profil_kaydi = {}; google_bagli = false
++	_id_token = ""; _yenile_anahtari = ""; kullanici_oturumu = false; profil = ""; ad = ""; uid = ""; profil_kaydi = {}; google_bagli = false; google_ad = null; hata_tur = ""; kayit_yuklendi = false
+ 
+ # Kayıtlı hesapla şifresiz giriş (dokun-başla, saha.html gsDokun). Dönen: {durum: "ok" | "sifre" | "yenile" | "yok" | "ag"}
+ func kayitli_giris() -> Dictionary:
+@@ -547,9 +548,11 @@ func kayit_oku() -> Dictionary:
+ 	if profil == "" or not await _oturum(): return {}
+ 	var k = await _oku("kullanicilar/" + profil)
+ 	if k is Dictionary or _son_http == 200: kayit_yuklendi = true
++	hata_tur = "okuma" if _son_http in [401, 403] else ""
+ 	kayit = k if k is Dictionary else {}
+ 	var h = await _oku("oyuncuHavuzu")   # kadro alanı eksik olsa da okunur (kök: her girişte)
+ 	if h is Dictionary: havuz = h
++	elif _son_http in [401, 403]: hata_tur = "okuma"
+ 	return kayit
+ 
+ func benim_takim() -> Dictionary:
+@@ -629,13 +632,20 @@ func _guncelle(g: Dictionary) -> bool:
+ # saha.html kadroYer: değişiklik anında yazılır (Kaydet düğmesi yok)
+ func kadro_yaz(ilk11: Array, yedek: Array) -> bool:
+ 	if not kendi_kadro_var(): return false
++	ilk11 = ilk11.map(func(x): return String(x) if x != null else ""); yedek = yedek.filter(func(x): return x != null and String(x) != "")
++	var eski := kadro_ham()   # güvenlik: dolu kadro tek işlemde tamamen silinemez
++	if ilk11.all(func(x): return x == "") and eski.ilk11.any(func(x): return x != "") and yedek.size() <= eski.yedek.size(): push_error("kadro_yaz: boş ilk 11 yazımı durduruldu"); return false
+ 	var k := "kullanicilar/%s/kadro/" % profil
++	# Ekran hemen yeni kadroyu gösterir; o sırada gelen eski sunucu kaydı (15 sn'lik yenileme, satış tamamlanması) üstüne yazamaz
++	var kd = kayit.get("kadro", {}); kd = kd.duplicate() if kd is Dictionary else {}; var once: Dictionary = kd.duplicate()
++	kd["ilk11"] = ilk11.duplicate(); kd["yedek"] = yedek.duplicate(); kayit["kadro"] = kd; _kadro_yazim += 1; _kadro_yaziyor += 1; var no := _kadro_yazim
+ 	var ok: bool = await _guncelle({k + "ilk11": ilk11, k + "yedek": yedek})
+-	if ok:
+-		var kd = kayit.get("kadro", {}); if not (kd is Dictionary): kd = {}
+-		kd["ilk11"] = ilk11.duplicate(); kd["yedek"] = yedek.duplicate(); kayit["kadro"] = kd
+-		kadro_tabloya_yaz_zamanla()
++	_kadro_yaziyor -= 1
++	if ok: kadro_tabloya_yaz_zamanla()
++	elif no == _kadro_yazim: kayit["kadro"] = once   # yazılamadı: eski hâline döner
+ 	return ok
++var _kadro_yazim := 0
++var _kadro_yaziyor := 0
+ 
+ # saha.html dizilisSec
+ func dizilis_yaz(ad_: String) -> bool:
+@@ -783,9 +793,12 @@ const SV_ZAMAN := {".sv": "timestamp"}
+ 
+ func tazele_ekonomi() -> bool:
+ 	if profil == "" or not await _oturum(): return false
++	var yn := _kadro_yazim; var mesgul := _kadro_yaziyor > 0
+ 	var k = await _oku("kullanicilar/" + profil)
+ 	var h = await _oku("oyuncuHavuzu")
+-	if k is Dictionary: kayit = k
++	if k is Dictionary:
++		if (mesgul or yn != _kadro_yazim) and kayit.get("kadro") is Dictionary: k["kadro"] = kayit["kadro"]   # okuma sürerken kadro değişti: eldeki yeni
++		kayit = k
+ 	if h is Dictionary: havuz = h
+ 	return k is Dictionary and h is Dictionary
+ 
+@@ -911,6 +924,7 @@ func satislari_tamamla() -> int:
+ 		if not (o is Dictionary) or String(o.get("sahip", "")) != profil: continue
+ 		var ilan := satis_ilani(o)
+ 		if ilan.is_empty() or ilan.kalan > 0 or _tamamlandi.get(id, false): continue
++		while _kadro_yaziyor > 0: await get_tree().process_frame
+ 		_tamamlandi[id] = true
+ 		var alis_once := float(o.get("alisFiyat", 0)); var kopya := {"ad": o.get("ad", ""), "mevki": o.get("mevki", ""), "guc": o.get("guc", 0)}
+ 		var g := {}

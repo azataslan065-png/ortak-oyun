@@ -1,6 +1,6 @@
 """Sıradaki istekleri Gemini'ye gönderir, cevabı istekte yazan dosyaya kaydeder.
 İstek: {"baglam": [dosyalar], "gorev": "...", "cikti": "dosya"}"""
-import glob, json, os, pathlib, re, sys, time, urllib.error, urllib.request
+import base64, glob, json, os, pathlib, re, sys, time, urllib.error, urllib.request
 
 API = "https://generativelanguage.googleapis.com/v1beta/"
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -29,14 +29,14 @@ def modeller():
         out.append(("lite" not in ad, float(s.group(1)) if s else 0, "flash" not in ad, ad))
     return [x[-1] for x in sorted(out, reverse=True)]
 
-def sor(metin, notlar, hizli=False):
+def sor(metin, notlar, hizli=False, resim=()):
     liste = modeller()
     if hizli: liste = [m for m in liste if "flash" in m] + [m for m in liste if "flash" not in m]
     for ad in liste[:10]:
         for deneme in range(2):
             try:
                 c = cagir(f"models/{ad}:generateContent",
-                    {"contents": [{"role": "user", "parts": [{"text": metin}]}]})
+                    {"contents": [{"role": "user", "parts": [p for f in resim for p in ({"text": "Ekran: " + os.path.basename(f)}, {"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(open(f, "rb").read()).decode()}})] + [{"text": metin}]}]})
                 aday = (c.get("candidates") or [{}])[0]
                 y = "".join(p.get("text", "") for p in aday.get("content", {}).get("parts", []) if not p.get("thought"))
                 if y.strip() and aday.get("finishReason") == "STOP": return ad, y.strip()
@@ -58,7 +58,7 @@ def main():
             i = json.load(open(yol, encoding="utf-8")); hedef = pathlib.Path(i["cikti"])
             if hedef.exists(): continue
             p = [i["gorev"]] + [f"\n\n=== DOSYA: {b} ===\n" + open(b, encoding="utf-8").read() for b in i["baglam"]]
-            try: ad, y = sor("".join(p), notlar)
+            try: ad, y = sor("".join(p), notlar, resim=i.get("resim", []))
             except urllib.error.HTTPError as e: notlar.append("Model listesi: " + hata_metni(e)); ad = None
             if not ad: kotu = True; notlar.append(f"{yol}: cevap alınamadı"); break
             hedef.parent.mkdir(parents=True, exist_ok=True)

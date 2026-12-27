@@ -1,0 +1,22 @@
+{
+ "baglam": [
+  "saha/cevap/1-hesap-tur4.md",
+  "saha/cevap/2-takim-tur4.md",
+  "saha/cevap/4-mac-ekran-tur4.md",
+  "saha/menu_kol.txt",
+  "saha/fark-tur5.txt"
+ ],
+ "resim": [
+  "saha/resim/01_menu_ana_sayfa.jpg",
+  "saha/resim/08_kadro_duzenleme.jpg",
+  "saha/resim/11_transfer_pazari.jpg",
+  "saha/resim/16_mac.jpg",
+  "saha/resim/18_oyuncu_degisikligi.jpg",
+  "saha/resim/21_mac_sonu.jpg",
+  "saha/resim/22_ofsayt_tekrari.jpg",
+  "saha/resim/kaleci_yonu.jpg",
+  "saha/resim/mac_basi_gecisi.jpg"
+ ],
+ "gorev": "Sen SAHA futbol oyununun denetçisisin. KÖK = eski oyun (saha.html), Godot = yeni sürüm. 4. turda hesap, takım ve maç bölümlerine RET verdin; aşağıda o cevapların, o günden beri yapılan bütün kod değişikliği (git farkı) ve ekran görüntüleri var.\nAZAT senden daha SIKI denetim istiyor: \"Denetimin çok zayıf\" dedi ve senin kaçırdığın üç hata bildirdi: kaleci topa ters duruyordu; maç başlarken geçiş yoktu; maç ayarları ekranında hava sesi çalıyordu. Üçü de bu farkta düzeltildi; düzeltmeleri de denetle.\n\nYapacakların:\n1. 4. turdaki her maddeyi tek tek yaz: ÇÖZÜLDÜ / ÇÖZÜLMEDİ, dayandığın kod satırıyla.\n2. AZAT'ın üç hatası için aynısını yap; kaleci_yonu ve mac_basi_gecisi görüntülerine de bak.\n3. Farktaki kodda YENİ hata ara: donma, yanlış durum, çevrimiçi iki cihazda uyumsuzluk, bellek, sıfıra bölme, yarıda kesilen işlem. Her biri için hangi satır, hangi durumda, ne olur. Tahmin yazma; kodla gösteremediğini \"emin değilim\" diye ayır.\n4. Ekran görüntülerinde bozuk yerleşim, taşan ya da kapanan yazı ara.\n5. Her maddeye ÖNEM 1 (oyunu bozar), 2 (görülür eksik), 3 (küçük) ver.\nSonda üç satır: HESAP: ONAY/RET, TAKIM: ONAY/RET, MAÇ: ONAY/RET. ÖNEM 1 ya da 2 açık madde varsa RET.\n\nClaude'un notları (inanma, kodla karşılaştır):\n- 5. tur: 15 sn'lik yenileme artık menu.tazele_sessiz / tazele_arka ile: LineEdit/TextEdit odaktayken, parmak basılıyken, sürüklerken ya da veri değişmediyse sayfa yeniden kurulmaz (otomatik denemede arama kutusu 16 sn odakta kaldı). kayit_oku 401/403'te hata_tur='okuma' yazar, durum_metni bunu hazır durumda da gösterir. google_ad çıkışta sıfırlanır, _hesap_ac sonunda hesap_bak ile taze girişte güncellenir.\n- 5. tur: AZAT'ın bildirdiği hata: giriş ekranının zemini dokunuşu yutuyordu; düzeldi ve gerçek dokunuşla denendi (scripts/bot.gd, --giris-bot).\n- 5. tur: renk_motoru.duz artık 'İ' harfini tek 'i' yapar. _serit_tazele yalnız durum=='onayli' iken şerit gösterir.\n- 5. tur: _takas ilk 11'i siliyordu (tek satırlık lambda), düzeldi; sürüklerken sayfa sabitlenir (_kilit); kadro_yaz iyimser yazar ve eski sunucu kaydı üstüne yazamaz; satırdaki düğme artık oyuncu bilgisi penceresini açmaz; _islem(Callable) sonucu bekler, liste yenilenir ve sonuç bildirilir. Sahte hesapla gerçek dokunuşla 27 adım kadro + 24 adım transfer 0 hata.\n- 5. tur: DEV EKRANLAR stadyum.gd'de (bu pakette): üst şerit kod/skor/süre, altta maç kamerasının canlı yayını (_yayin_adim; KÖK'teki KOPYA YAYIN gibi önceki karenin orta bölümü kopyalanır, sahne ikinci kez çizilmez; düşük kalitede büyük skor). Ekranların stat temasına göre yeri assets/stad/*.res modellerindeki 'ekran' ve 'ekranust' yüzeyleridir.\n- 5. tur: OFSAYT POZİSYON TEKRARI eklendi (main.gd _ofs_tekrar_*; bu pakette): 1,7 sn sonra başlar, pas karesinde 4,6 sn donar, mavi/kırmızı çizgi ve halkalar, 'OFSAYT · Fark X m · Ad önde' bandı, iki kamera açısı; çevrimiçi konuk da görür ('of' alanı). İki cihazla denendi.\n- Maç özetini video indirme: KÖK 30119 satırında AZAT'ın kararıyla KAPALI ('2026-10-18-D kullanıcı: özet yalnızca izlenir, indirilemez'); yalnız yönetici VAR kaydı sayfasında (?var=) kalır, o sayfa da web'dedir. Eksik değildir.\n- Tekrarda 'TEKRAR' yazısı ve logo AZAT'ın isteğiyle yoktur (25 Aralık).\n- 5. tur: maç, 3 oyuncu değişikliği, devre arası, maç sonu, antrenman ve ayarlar gerçek dokunuşlu botla denendi (scripts/bot.gd), 0 hata.\n- Çubuk eksen algılama sihirbazı VAR: scripts/menu_kol.gd (\"Çubuğu algıla\", \"Hareket çubuğunu SAĞA it ve tut…\"). 4. turda bu dosya sana verilmemişti.\n- Yeşil \"Teşhis\" düğmesi yalnız yönetici hesabında görünür.\n",
+ "cikti": "saha/cevap/hepsi-tur5.md"
+}
