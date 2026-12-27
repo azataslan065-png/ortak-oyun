@@ -2889,7 +2889,7 @@ func _gui_input(e):
 		if not panel.visible: _dokun()
 
 func _menu_ac():
-	panel.visible = true; perde.visible = true; kutu.visible = false; ad_g.text = veri.hatirlanan_ad(); sifre_g.text = ""; _ayar_ciz(); _oturum_denetle()
+	panel.visible = true; perde.visible = true; kutu.visible = false; ad_g.text = veri.hatirlanan_ad(); sifre_g.text = ""; _onizle(); _ayar_ciz(); _oturum_denetle()
 func _menu_kapat():
 	panel.visible = false; perde.visible = false; kutu.visible = true; ad_g.release_focus(); sifre_g.release_focus(); mesaj.visible = false; _ipucu_tazele()
 	if _mesgul and _google.disabled: veri.google_vazgec()
@@ -2972,14 +2972,16 @@ func baslat(ornek_dosya := ""):
 		if a.begins_with("--profil="): profil = a.substr(9); kullanici_oturumu = true
 		if a.begins_with("--ad="): ad = a.substr(5)
 		if a.begins_with("--takim="): kayit["takimId"] = a.substr(8)
+	kayit_yuklendi = false; hata_tur = ""; _son_kimlik = ""
 	if not await _oturum():
+		hata_tur = "" if _son_kimlik == "" else ("kimlik" if _son_kimlik in ["ADMIN_ONLY_OPERATION", "OPERATION_NOT_ALLOWED"] else "giris:" + _son_kimlik)
 		durum = "cevrimdisi"; emit_signal("hata", "Oturum açılamadı"); return
 	var lig = await _oku("sahaVeri/activeDisplayLeague")
 	if lig == null or String(lig) == "":
 		var meta = await _oku("sahaVeri/leaguesMeta")
 		lig = _son_sezon(meta if meta is Dictionary else {})
 	if lig == null or String(lig) == "":
-		durum = "cevrimdisi"; emit_signal("hata", "Lig bulunamadı"); return
+		hata_tur = "okuma" if _son_http in [401, 403] else ""; durum = "cevrimdisi"; emit_signal("hata", "Lig bulunamadı"); return
 	lig_id = String(lig)
 	var takimlar = await _oku("sahaVeri/leagues/%s/teams" % String(lig))
 	var ad = await _oku("sahaVeri/leagues/%s/leagueName" % String(lig))
@@ -2987,15 +2989,16 @@ func baslat(ornek_dosya := ""):
 	var fk = await _oku("sahaVeri/leagues/%s/matches" % String(lig))
 	fikstur = fk if fk is Dictionary else {}
 	if not (takimlar is Dictionary) or takimlar.is_empty():
-		durum = "cevrimdisi"; emit_signal("hata", "Takımlar okunamadı"); return
+		hata_tur = "okuma" if _son_http in [401, 403] else ""; durum = "cevrimdisi"; emit_signal("hata", "Takımlar okunamadı"); return
 	durum = "hazir"
+	_taze_iz = str([lig, ad, takimlar, formalar]).hash()   # ilk yenileme turu da değişikliği görsün
 	_isle(takimlar, formalar if formalar is Dictionary else {}, String(ad) if ad != null else String(lig))
 
 func lig_tazele() -> bool:   # aktif lig, takımlar, formalar ve fikstür yeniden okunur; değiştiyse true
 	var lig = await _oku("sahaVeri/activeDisplayLeague"); if lig == null or String(lig) == "": lig = lig_id
 	var t = await _oku("sahaVeri/leagues/%s/teams" % lig); if not (t is Dictionary) or t.is_empty(): return false
 	var a = await _oku("sahaVeri/leagues/%s/leagueName" % lig); var f = await _oku("sahaFormalar"); var fk = await _oku("sahaVeri/leagues/%s/matches" % lig)
-	var iz := str([lig, a, t, f]).hash(); var fz := str((fk as Dictionary).values().map(func(x): return [x.get("week"), x.get("played"), x.get("isLive"), x.get("homeGoals"), x.get("awayGoals")] if x is Dictionary else 0) if fk is Dictionary else 0).hash(); var ilk := _taze_iz == 0; var dg := not ilk and (iz != _taze_iz or fz != _taze_fz)
+	var iz := str([lig, a, t, f]).hash(); var fz := str((fk as Dictionary).values().map(func(x): return [x.get("week"), x.get("played"), x.get("isLive"), x.get("homeGoals"), x.get("awayGoals"), x.get("sahaOnayli"), x.get("date"), x.get("time"), x.get("homeId"), x.get("awayId"), x.get("stadium"), x.get("sahaHakem"), x.get("sahaHava")] if x is Dictionary else 0) if fk is Dictionary else 0).hash(); var ilk := _taze_iz == 0; var dg := not ilk and (iz != _taze_iz or fz != _taze_fz)
 	if macta.is_valid() and macta.call(): return false   # maç başladı: takımlar değiştirilmez, sonraki turda bakılır
 	var yeni := iz != _taze_iz; _taze_iz = iz; _taze_fz = fz
 	if fk is Dictionary: fikstur = fk
@@ -3035,6 +3038,7 @@ func _isle(ham: Dictionary, formalar: Dictionary, lig_adi: String):
 			"id": String(tid),
 			"ad": String(t.get("name", tid)),
 			# saha.html formaAc ile aynı öncelik: kullanıcı forması (sahaFormalar) > lig renkleri (kitHome1/kitAway1) > varsayılan
+			"kit_ev": ic.has("a") or String(t.get("kitHome1", t.get("kitHome", ""))) != "", "kit_dep": dep.has("a") or String(t.get("kitAway1", t.get("kitAway", ""))) != "",   # tanımlı forma var mı
 			"ic": _renk(ic.get("a", t.get("kitHome1", t.get("kitHome", ""))), Color.html("#d8443a")),
 			"ic2": _renk(ic.get("b", t.get("kitHome2", "")), Color.html("#ffffff")),
 			"ic_desen": String(ic.get("desen", t.get("kitDesen", "duz"))),
@@ -3075,7 +3079,7 @@ func _istek(url: String, govde := "", yontem := HTTPClient.METHOD_GET) -> Varian
 	var err := h.request(_u(url), ["Content-Type: application/json"], yontem, govde)
 	if err != OK: h.queue_free(); return null
 	var r = await h.request_completed
-	h.queue_free()
+	h.queue_free(); _son_http = int(r[1]) if r[0] == HTTPRequest.RESULT_SUCCESS else 0
 	if r[0] != HTTPRequest.RESULT_SUCCESS or r[1] < 200 or r[1] >= 300: return null
 	return JSON.parse_string((r[3] as PackedByteArray).get_string_from_utf8())
 
@@ -3106,7 +3110,7 @@ func _kimlik_istek(url: String, govde: Dictionary) -> Dictionary:
 	if not (d is Dictionary): d = {}
 	if r[1] >= 200 and r[1] < 300: return {"ok": true, "kod": "", "d": d}
 	var e = d.get("error", {}); var k := String(e.get("message", "bilinmeyen") if e is Dictionary else e).split(" ")[0]
-	return {"ok": false, "kod": "ag" if k == "TOO_MANY_ATTEMPTS_TRY_LATER" else k, "d": d}
+	_son_kimlik = k; return {"ok": false, "kod": "ag" if k == "TOO_MANY_ATTEMPTS_TRY_LATER" else k, "d": d}
 
 func _jeton_yenile(anahtar: String) -> Dictionary:
 	return await _kimlik_istek(JETON, {"grant_type": "refresh_token", "refresh_token": anahtar})
@@ -3173,6 +3177,7 @@ func hatirlanan_ad() -> String:
 # ── SahaKimlik (ortak.js) ──
 var profil_kaydi := {}           # userProfiles/<profil> (girişte okunan hali: name, avatar, authEposta …)
 var google_bagli := false
+var google_ad = null          # Google hesabındaki görünen ad (bakım izni eşleşmesi)
 var _bekleyen_google := ""       # bağlanmayı bekleyen Google belgesi: ad + şifreyle girilince kendiliğinden bağlanır
 signal google_sonuc(d: Dictionary)
 
@@ -3281,6 +3286,7 @@ func hesap_bak() -> Dictionary:   # açık oturumun e-postası ve Google bağı
 	var r := await _kimlik_istek(KIMLIK + "lookup", {"idToken": _id_token})
 	if not r.ok: return {}
 	var L = r.d.get("users", []); if not (L is Array) or L.is_empty(): return {}
+	google_ad = L[0].get("displayName")
 	google_bagli = (L[0].get("providerUserInfo", []) as Array).any(func(x): return String(x.get("providerId", "")) == "google.com")
 	return {"eposta": String(L[0].get("email", "")), "google": google_bagli}
 
@@ -3388,7 +3394,7 @@ func bakim_izinli(mt, izin: bool) -> bool:   # _sahaBakimIzinliMi: kişisel izin
 	if liste is Dictionary: liste = liste.values()
 	if not (liste is Array): liste = [liste]
 	var ep := tr_kucuk(str(profil_kaydi.get("authEposta", ""))); var adaylar := [ep, ep.split("@")[0]]
-	for a in [ad, profil_kaydi.get("name"), kayit.get("ad")]: if a != null: adaylar.append(tr_kucuk(str(a).strip_edges()))
+	for a in [ad, profil_kaydi.get("name"), kayit.get("ad"), profil_kaydi.get("displayName"), google_ad]: if a != null: adaylar.append(tr_kucuk(str(a).strip_edges()))
 	for x in liste:
 		if x == null or str(x).strip_edges() == "": continue
 		if adaylar.has(tr_kucuk(str(x).strip_edges())): return true
@@ -3416,6 +3422,7 @@ func _gorsel_coz(b: PackedByteArray) -> Texture2D:
 	if b[0] == 0xFF: ok = img.load_jpg_from_buffer(b) == OK
 	elif b[0] == 0x89: ok = img.load_png_from_buffer(b) == OK
 	elif b[0] == 0x52: ok = img.load_webp_from_buffer(b) == OK
+	elif b[0] == 0x42 and b[1] == 0x4D: ok = img.load_bmp_from_buffer(b) == OK
 	return ImageTexture.create_from_image(img) if ok else null
 
 func gorsel_onbellek(alan: String) -> Texture2D:
@@ -3440,7 +3447,7 @@ func gorsel_guncelle(alan: String):
 	if not await _oturum(): return null
 	var y := "user://gorsel_%s_%s.img" % ["kok" if ONEK == "" else "test", alan]; var oz := y + ".oz"
 	var u = await _oku("sahaGorunum/" + alan)
-	if u == null and durum != "hazir": return null
+	if u == null and _son_http != 200: return null   # okunamadı: eldeki görsel kalır
 	if not (u is String) or not (u.begins_with("data:image/") or u.begins_with("http")):
 		if u == null and FileAccess.file_exists(y): DirAccess.remove_absolute(y); DirAccess.remove_absolute(oz); return ""
 		return null
@@ -3460,9 +3467,14 @@ func gorsel_guncelle(alan: String):
 	return t
 
 # ───────── KULLANICI KAYDI VE KADRO (adım 6) ─────────
+var kayit_yuklendi := false   # kayıt boş da olsa okundu (saha.html _benimKayitYuklendi)
+var _son_http := 0
+var hata_tur := ""            # kimlik | okuma | giris:<neden> (durum şeridinin iletisi)
+var _son_kimlik := ""
 func kayit_oku() -> Dictionary:
 	if profil == "" or not await _oturum(): return {}
 	var k = await _oku("kullanicilar/" + profil)
+	if k is Dictionary or _son_http == 200: kayit_yuklendi = true
 	kayit = k if k is Dictionary else {}
 	var h = await _oku("oyuncuHavuzu")   # kadro alanı eksik olsa da okunur (kök: her girişte)
 	if h is Dictionary: havuz = h
@@ -3807,6 +3819,7 @@ func _kadrodan_cikar(g: Dictionary, id: String):
 	g["kullanicilar/%s/kadro/yedek" % profil] = h.yedek.filter(func(x): return x != id)
 
 func baslangic_cikar(id: String) -> Dictionary:
+	if not askida().is_empty(): return _sonuc(false, "Hesabın SAHA'da askıda")
 	var o = havuz.get(id)
 	if not (o is Dictionary) or String(o.get("sahip", "")) != profil: return _sonuc(false, "Oyuncu bulunamadı")
 	if satis_kilitli(): return _sonuc(false, "Kadronda %d oyuncu var; en az %d gerekir" % [kalan_oyuncu(), KADRO_EN_AZ])
@@ -4364,7 +4377,7 @@ var _duyuru_acik := false
 var _duyuru_k := []
 
 var medya   # scripts/medya.gd
-func kur(a): ana = a; veri = a.veri; ayarlar = a.ayarlar; name = "Hizmet"; medya = preload("res://scripts/medya.gd").new(); add_child(medya)
+func kur(a): ana = a; veri = a.veri; ayarlar = a.ayarlar; name = "Hizmet"; medya = preload("res://scripts/medya.gd").new(); add_child(medya); if yakala == null: yakala = Yakala.new(); OS.add_logger(yakala)
 
 func srv_ms() -> float: return Time.get_unix_time_from_system() * 1000.0 + srv_ofs
 func gun_no() -> int: return int(floor((srv_ms() + 10800000.0) / 86400000.0))
@@ -4590,7 +4603,7 @@ func takim_secim_ac():
 		var sahip := String(veri.takim_sahipleri.get(t.id, "")); var dolu: bool = sahip != "" and sahip != veri.profil
 		var b := Button.new(); b.custom_minimum_size = Vector2(0, 58); b.disabled = dolu; T.dugme_zemin(b, T.kutu(Color(1, 1, 1, 0.03) if dolu else Color(0.18, 0.68, 0.48, 0.14), 17, Color(1, 1, 1, 0.14), 16, 8), Color.WHITE, 19); v.add_child(b)
 		var h := HBoxContainer.new(); h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); h.offset_left = 16; h.offset_right = -16; h.add_theme_constant_override("separation", 14); h.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(h)
-		h.add_child(T.Avatar.new(String(t.ad).substr(0, 1), t.ic, 40)); var l := T.yazi(t.ad, 19, Color(1, 1, 1, 0.5 if dolu else 1.0), T.Y8); l.size_flags_horizontal = Control.SIZE_EXPAND_FILL; l.size_flags_vertical = Control.SIZE_SHRINK_CENTER; h.add_child(l)
+		h.add_child(ana.menu._logo(String(t.id), 40)); var l := T.yazi(t.ad, 19, Color(1, 1, 1, 0.5 if dolu else 1.0), T.Y8); l.size_flags_horizontal = Control.SIZE_EXPAND_FILL; l.size_flags_vertical = Control.SIZE_SHRINK_CENTER; h.add_child(l)
 		var s := T.yazi("Başka kullanıcıda" if dolu else "Seç", 15, Color("#e4b23c") if dolu else Color("#8fd0b0"), T.Y7); s.size_flags_vertical = Control.SIZE_SHRINK_CENTER; h.add_child(s)
 		b.pressed.connect(_takim_sec.bind(t, P[2]))
 
@@ -4723,9 +4736,18 @@ func logo_al(tid: String) -> Texture2D:   # takım logosu; siyah JPEG zemini ken
 # ── TEŞHİS (diagnostics/logs): saha.html SahaTeshis ile aynı biçim; aynı başlık 30 sn'de bir ──
 var _tson := {}
 var son_kayit := []
+# Yakalanmamış betik hataları geri bildirim tanısına girer (saha.html error / unhandledrejection)
+class Yakala extends Logger:
+	var L := []; var kilit := Mutex.new()
+	func _log_error(_f: String, dosya: String, satir: int, kod: String, neden: String, _e: bool, tur: int, _iz: Array[ScriptBacktrace]):
+		if tur == Logger.ERROR_TYPE_WARNING: return
+		kilit.lock(); L.append("%s:%d %s" % [dosya.get_file(), satir, (neden if neden != "" else kod).left(140)]); if L.size() > 12: L.pop_front()
+		kilit.unlock()
+	func al() -> Array: kilit.lock(); var r := L.duplicate(); kilit.unlock(); return r
+static var yakala: Yakala
 func teshis_topla():
 	veri.teshis_eki = {"surum": preload("res://scripts/uyari.gd").YAPIM, "surumNo": String(ProjectSettings.get_setting("application/config/version", "?")), "motor": "godot", "durum": veri.kayit.get("durum"), "sekme": ana.menu.sekme if ana.menu else null, "mac": ana.oyun_acik,
-		"fb": veri.durum, "ag": ana.ag_rol, "kalite": ayarlar.al("kalite", "orta"), "fps": Engine.get_frames_per_second(), "gpu": RenderingServer.get_video_adapter_name(), "teshis": son_kayit.slice(-10)}
+		"fb": veri.durum, "ag": ana.ag_rol, "kalite": ayarlar.al("kalite", "orta"), "fps": Engine.get_frames_per_second(), "gpu": RenderingServer.get_video_adapter_name(), "teshis": son_kayit.slice(-10), "hatalar": yakala.al() if yakala else []}
 func kayit(mod: String, tur: String, baslik: String, ayr := {}):
 	var now := Time.get_unix_time_from_system() * 1000.0; var an := mod + tur + baslik
 	if now - float(_tson.get(an, 0.0)) < 30000.0 or veri.durum != "hazir": return
@@ -5046,6 +5068,7 @@ func _kadro() -> Control:
 		if i > 0: ust = 70.0 - ((yerler[i - 1][0] + 35.0) / 31.0) * 56.0; sol = 50.0 + yerler[i - 1][1] / 30.0 * 42.0
 		var k := _kd_kart(ham.ilk11[i], "saha:%d" % i, slot[i], Vector2(66, 86)); sh.add_child(k)
 		k.position = Vector2(clampf(sol / 100.0 * 412.0 - 33.0, 4.0, 342.0), clampf(ust / 100.0 * 524.0 - 43.0, 4.0, 434.0))
+	_kd_ayir(sh.get_children())
 	var yan := VBoxContainer.new(); yan.size_flags_horizontal = Control.SIZE_EXPAND_FILL; yan.add_theme_constant_override("separation", 9); h.add_child(yan)
 	yan.add_child(_yan_bas("YEDEKLER", "%d/7" % ham.yedek.size()))
 	var g1 := GridContainer.new(); g1.columns = 7; g1.add_theme_constant_override("h_separation", 9); g1.add_theme_constant_override("v_separation", 9); yan.add_child(g1)
@@ -5176,10 +5199,11 @@ class KdKart extends Control:
 		var ay: float = size.y - alt - (13.0 if uy and kucuk else 0.0) - 2
 		draw_rect(Rect2(2, ay, size.x - 4, alt if not (uy and kucuk) else alt - 2), Color(0, 0, 0, 0.38))
 		var tam := (no + " " if no != "" else "") + ad; var af := 11 if kucuk else 20
-		while af > 8 and T.Y8.get_string_size(tam, HORIZONTAL_ALIGNMENT_LEFT, -1, af).x > size.x - 8: af -= 1
+		while af > 8 and T.Y8.get_string_size(tam, HORIZONTAL_ALIGNMENT_LEFT, -1, af).x + (af * 0.85 + 2.0 if ilan else 0.0) > size.x - 8: af -= 1
 		var ng := T.Y8.get_string_size(no + " ", HORIZONTAL_ALIGNMENT_LEFT, -1, int(af * 0.85)).x if no != "" else 0.0; var adg := T.Y8.get_string_size(ad, HORIZONTAL_ALIGNMENT_LEFT, -1, af).x
-		var ax := (size.x - ng - adg) / 2; if no != "": _yz(T.Y8, no, ax, ay + alt * 0.72, int(af * 0.85), Color(1, 1, 1, 0.75))
+		var ax := (size.x - ng - adg - (af * 0.85 + 2 if ilan else 0.0)) / 2; if no != "": _yz(T.Y8, no, ax, ay + alt * 0.72, int(af * 0.85), Color(1, 1, 1, 0.75))
 		_yz(T.Y8, ad, ax + ng, ay + alt * 0.72, af, Color.WHITE)
+		if ilan: _yz(T.IKON, String.chr(0xe956), ax + ng + adg + 2, ay + alt * 0.72, int(af * 0.85), Color("#f5c26b"))   # satışta simgesi
 		if uy and slot != "":
 			var ut := "yer: " + slot; var ug := T.Y8.get_string_size(ut, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
 			var us := StyleBoxFlat.new(); us.bg_color = Color("#3a2a18"); us.set_corner_radius_all(5); draw_style_box(us, Rect2((size.x - ug) / 2 - 5, size.y - 16, ug + 10, 13)); _yz(T.Y8, ut, (size.x - ug) / 2, size.y - 6, 9, Color("#ffc27a"))
@@ -5291,11 +5315,28 @@ func _sablon_yukle(x: Dictionary):
 	_bildir(String(x.get("ad", "Şablon")) + " yüklendi" + (" · %d oyuncu artık sende değil" % eksik if eksik > 0 else ""))
 
 var _tum_acik := false
+# Kart çakışması çözücü (saha.html kdYerlesimDuzelt): değen iki kart, aralarında 4 px kalana kadar en kısa yönde itilir
+func _kd_ayir(K: Array):
+	for tur in 60:
+		var kalan := 0
+		for i in K.size():
+			for j in range(i + 1, K.size()):
+				var a: Control = K[i]; var b: Control = K[j]; var d := b.position - a.position; var ox := 70.0 - absf(d.x); var oy := 90.0 - absf(d.y)
+				if ox <= 0.01 or oy <= 0.01: continue
+				kalan += 1
+				if ox < oy: var s := (signf(d.x) if d.x != 0.0 else (1.0 if i % 2 else -1.0)) * ox / 2.0; a.position.x -= s; b.position.x += s
+				else: var s2 := (signf(d.y) if d.y != 0.0 else 1.0) * oy / 2.0; a.position.y -= s2; b.position.y += s2
+				for c in [a, b]: c.position = c.position.clamp(Vector2(2, 2), Vector2(344, 436))
+		if kalan == 0: return
+
 func _tum_oyuncular(ham: Dictionary) -> Control:
 	var H: Dictionary = veri.havuz; var L: Array = H.keys().filter(func(id): return H[id] is Dictionary and String(H[id].get("sahip", "")) == veri.profil)
 	var PV := _baslikli("TÜM OYUNCULAR (%d) · İLK 11: %d/11 · YEDEK: %d/7" % [L.size(), ham.ilk11.filter(func(x): return x != "").size(), ham.yedek.size()], "")
 	PV[0].mouse_filter = Control.MOUSE_FILTER_PASS
-	PV[0].gui_input.connect(func(e): if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed: _tum_acik = not _tum_acik; _ac("takim"))
+	PV[0].gui_input.connect(func(e):   # yalnız başlık açıp kapatır (saha.html <summary>); listedeki dokunuşlar ve kaydırma sayılmaz
+		if not (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT): return
+		if e.pressed: PV[0].set_meta("bas", e.global_position); return
+		if e.position.y < 64.0 and PV[0].has_meta("bas") and e.global_position.distance_to(PV[0].get_meta("bas")) < 12.0: _tum_acik = not _tum_acik; _ac("takim"))
 	if not _tum_acik: return PV[0]
 	L.sort_custom(func(a, b): return float(H[a].get("guc", 0)) > float(H[b].get("guc", 0)))
 	for id in L:
@@ -5739,14 +5780,14 @@ func _tr_sat(l: VBoxContainer):
 		for id in bosta:
 			var o: Dictionary = H[id]; var f: int = veri.satis_degeri(o); var mac := int(o.get("macSayisi", 0))
 			var fark := f - int(o.get("alisFiyat", 0))
-			K2[1].add_child(_satir(String(o.get("ad", "")), "%s · güç %d · alış %s SL · %s" % [o.get("mevki", ""), int(o.get("guc", 0)), _binlik(int(o.get("alisFiyat", 0))), ("%d maç, ortalama %.1f" % [mac, float(o.get("puanToplam", 0)) / mac]) if mac > 0 else "hiç maç oynamadı"],
+			K2[1].add_child(_satir(String(o.get("ad", "")), "%s · güç %d · alış %s SL · %s" % [o.get("mevki", ""), int(o.get("guc", 0)) + Nitelik.gelisim_bonus(o, veri.gelisim_ayar), _binlik(int(o.get("alisFiyat", 0))), ("%d maç, ortalama %.1f" % [mac, float(o.get("puanToplam", 0)) / mac]) if mac > 0 else "hiç maç oynamadı"],
 				"%s SL" % _binlik(f), "Satışa çıkar", _sat_sor.bind(id), not kilit, Color("#a8e0b4") if fark > 0 else (Color("#f0a8a2") if fark < 0 else METIN), o, false, [], {"id": id, "yer": id}))
 		K2[1].add_child(_e("Fiyatı sen belirlemezsin: değer, oyuncunun maç performansından hesaplanır.", 13, SOLUK))
 	if bas.size() > 0:
 		var K3 := _baslikli("Başlangıç kadrosu", ""); l.add_child(K3[0])
 		bas.sort_custom(func(a, b): return float(H[a].get("guc", 0)) > float(H[b].get("guc", 0)))
 		for id in bas:
-			K3[1].add_child(_satir(String(H[id].get("ad", "")), "%s · güç %d" % [H[id].get("mevki", ""), int(H[id].get("guc", 0))], "0 SL", "Çıkar", _sat_sor.bind(id), not kilit, METIN, H[id], true, [], {"id": id, "yer": id}))
+			K3[1].add_child(_satir(String(H[id].get("ad", "")), "%s · güç %d" % [H[id].get("mevki", ""), int(H[id].get("guc", 0)) + Nitelik.gelisim_bonus(H[id], veri.gelisim_ayar)], "0 SL", "Çıkar", _sat_sor.bind(id), not kilit, METIN, H[id], true, [], {"id": id, "yer": id}))
 		K3[1].add_child(_e("Başlangıç oyuncuları SL kazandırmaz; çıkarma işlemi anında yapılır, geri sayım yoktur.", 13, SOLUK))
 
 # saha.html artirmaTeklif penceresi
@@ -5766,6 +5807,7 @@ func _sure_bicim(ms: float) -> String:
 	return "%d:%02d:%02d" % [sn / 3600, (sn % 3600) / 60, sn % 60]
 
 func _sat_sor(id: String):
+	if not veri.askida().is_empty(): _bildir("Hesabın SAHA'da askıda"); return
 	var o: Dictionary = veri.havuz[id]
 	if o.get("baslangic", false):
 		var ilk: bool = veri.kadro_ham().ilk11.has(id)
@@ -5996,7 +6038,7 @@ func _ayarlar() -> Control:
 	var hes_k := _ayar_kart("Hesap", sag)
 	var hes := HBoxContainer.new(); hes_k.add_child(hes)
 	var hl := _e("Hesap: " + (String(veri.ad) if veri.ad != "" else "—"), 17, METIN); hl.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hes.add_child(hl)
-	var c := Button.new(); c.text = "Çıkış yap"; _dugme(c, YUZEY2, Color(1, 1, 1, 0.25), METIN); c.pressed.connect(func(): emit_signal("cikis_istendi")); hes.add_child(c)
+	var c := Button.new(); c.text = "Çıkış yap"; _dugme(c, YUZEY2, Color(1, 1, 1, 0.25), METIN); c.pressed.connect(func(): if await _onay("Çıkış yap", [], "Hesabından çıkış yapılsın mı?", "Çıkış yap", true): emit_signal("cikis_istendi")); hes.add_child(c)
 	var gbb := Button.new(); gbb.text = "Geri bildirim gönder" + ("  ·  %d yeni yanıt" % ek.gb_yeni() if ek.gb_yeni() > 0 else ""); gbb.custom_minimum_size = Vector2(0, 42)
 	_dugme(gbb, YUZEY2, Color(1, 1, 1, 0.18), METIN, 15); gbb.pressed.connect(func(): _ac("geribildirim")); hes_k.add_child(gbb)
 	return kay
@@ -6379,7 +6421,7 @@ func _mac_kart(id: String, buyuk: bool, sira: Dictionary) -> Control:
 		h.add_child(_logo(rid, 42))
 		var sv := VBoxContainer.new(); sv.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sv.add_theme_constant_override("separation", 0); h.add_child(sv)
 		sv.add_child(_e(veri.takim_adi(rid), 16, METIN))
-		sv.add_child(_e(((String(m.get("date", "")) + " · ") if m.get("date") else "") + ("İç saha" if ben_home else "Deplasman"), 12, SOLUK))
+		sv.add_child(_e( (" · ".join([m.get("date"), m.get("time")].filter(func(x): return x != null and String(x) != "")) if m.get("date") or m.get("time") else "Tarih yok") + " · " + ("İç saha" if ben_home else "Deplasman"), 12, SOLUK))
 		if oyna: oyna.size_flags_vertical = Control.SIZE_SHRINK_CENTER; h.add_child(oyna)
 		else: h.add_child(_dug("Rakibi incele", ek.analiz.bind(id), true))
 		return p
@@ -6414,7 +6456,7 @@ const REHBER := [
 		["Şut türü", "Şut düğmesinden parmağını yukarı kaydırıp bırak: aşırtma; yana: plase; aşağı: kontrollü (alçak, isabetli) şut"], ["Kafa", "orta gelirken Şut'a bas; top baş hizasına gelince kafa vurulur"], ["Ver-kaç", "pası verdikten hemen sonra Pas'a bir daha bas: pasör depar atar, alıcı topu koşusunun önüne geri verir"], ["Yerden orta", "rakip yarıda kanattayken Ara pas: ceza sahasındaki arkadaşa sert, yerden orta"],
 		["Süper iptal", "Koş'a hızlıca iki kez bas: otomatik koşu ve baskı 1 saniyeliğine durur"], ["Müdahale", "topu almaya çalış; top sendeyken düğme Çalım olur"], ["Kay", "kayarak müdahale (riskli: faul ve kart); top sendeyken Ara pas"], ["Kaleci", "rakip topla kalene yaklaşınca Pas düğmesi Kaleci olur: kaleciyi öne çıkarır"]]],
 	["serbestMac", "Klavye", "Tuşları Ayarlar > Klavye tuşları bölümünden değiştirebilirsin.", [["W A S D / Oklar", "hareket"], ["Shift", "koş"], ["Boşluk", "şut (basılı tut = güç)"], ["E", "pas"], ["R", "ara pas"], ["T", "uzun pas / orta"], ["F", "müdahale"], ["C", "kayarak müdahale"], ["Q", "kontrol edilen oyuncuyu değiştir"], ["X", "çalım hareketi"], ["G / B", "aşırtma / plase şut (basılı tut)"], ["Z", "kaleciyi öne çıkar"], ["V", "kamera açısı"], ["P / Esc", "duraklat (oyuncu değişikliği buradan)"]]],
-	["rastgeleMac", "Konsol kolu", "Kolu bağlayıp herhangi bir tuşa bas; oyun tanır. Atamaları Ayarlar > Konsol kolu ayarları bölümünden değiştirebilirsin.", [["Sol çubuk", "hareket"], ["A / ✕", "pas"], ["B / ○", "şut"], ["X / □", "müdahale"], ["Y / △", "kayarak müdahale"], ["LB / L1", "oyuncu değiştir"], ["RB / R1", "ara pas"], ["LT / L2", "uzun pas"], ["RT / R2", "koş"], ["X (top sende)", "çalım"], ["A (rakip kalene yakın)", "kaleciyi öne çıkar"], ["Start / Options", "duraklat"]]],
+	["rastgeleMac", "Konsol kolu", "Kolu bağlayıp herhangi bir tuşa bas; oyun tanır. Atamaları Ayarlar > Konsol kolu ayarları bölümünden değiştirebilirsin.", [["Sol çubuk", "hareket"], ["A / ✕", "pas"], ["B / ○", "şut"], ["X / □", "müdahale"], ["Y / △", "kayarak müdahale"], ["LB / L1", "oyuncu değiştir"], ["RB / R1", "ara pas"], ["LT / L2", "uzun pas"], ["RT / R2", "koş"], ["LB + B", "top sendeyken aşırtma şut"], ["X (top sende)", "çalım"], ["A (rakip kalene yakın)", "kaleciyi öne çıkar"], ["Start / Options", "duraklat"]]],
 	["kurtaris", "Maç kuralları", "", [["Kartlar", "kırmızı kart gören oyuncu sonraki lig maçında cezalı; sarı kartlar birikir"], ["Sakatlık", "sakatlanan oyuncunun yerine kadrondan uygun yedek girer"], ["Oyuncu değişikliği", "duraklatma ekranından; seçilen değişiklik ilk ölü topta uygulanır"], ["Ofsayt, faul, avantaj", "hakem gerçek kurallarla yönetir; uzatmayı oyunun durduğu süreye göre verir"], ["Güç", "oyuncunun gücü arttıkça hızı, şutu, pası ve top hakimiyeti de artar"]]],
 	["para", "Saha Lirası", "İyi oyunlar! Bu rehbere Ayarlar > Nasıl oynanır? ile her zaman dönebilirsin.", [["Maç kazancı", "lig, arkadaş ve yapay zekâ maçlarında galibiyet/beraberlik/mağlubiyete göre"], ["Başarımlar", "ilk galibiyet, hat-trick, seri gibi hedefler"], ["Günlük giriş", "her gün gir, seri bozulmazsa ödül artar"], ["Transfer", "Takım > Transferler: oyuncu al, değeri performansına göre belirlenen oyuncunu sat"]]],
 ]
@@ -6500,6 +6542,7 @@ func para_ac():
 	for x in H.slice(0, 60):
 		var s := hb(12); var k := vb(0); s.add_child(gen(k)); k.add_child(yz(x.ad, 17, TX, T.Y8)); k.add_child(yz(((x.det + " · ") if x.det != "" else "") + tarih(x.ts) + (" · yönetici geri aldı" if x.geri else ""), 15, Color("#fbbf24") if x.geri else SOL, T.Y5, true))
 		var r := Color("#9aa4b1") if x.geri else (Color("#4ade80") if x.t > 0 else (Color("#f87171") if x.t < 0 else Color("#cbd5e1"))); var t := yz(("+" if x.t > 0 else ("−" if x.t < 0 else "")) + bin(absf(x.t)), 18, r, T.Y9); t.size_flags_vertical = Control.SIZE_SHRINK_CENTER; s.add_child(t)
+		if x.geri: t.draw.connect(func(): t.draw_line(Vector2(0, t.size.y * 0.54), Vector2(t.size.x, t.size.y * 0.54), r, 2.0))   # geri alınan tutarın üstü çizili
 		g.add_child(kutu(s, Color(1, 1, 1, 0.04), Color(1, 1, 1, 0.08)))
 
 # ── BİLDİRİMLER: yönetici bakiye düzenlemesi, sezon sonu ödülü, şüpheli sonuç kararı (her biri bir kez) ──
@@ -6537,9 +6580,12 @@ func _karar():
 # ── DURUM ŞERİDİ (shellDurumCiz) + ASKI (askiSeritKontrol) ──
 func durum_metni() -> String:
 	if v.durum == "ornek" or OS.get_cmdline_user_args().has("--ornek"): return ""
+	if v.durum == "cevrimdisi" and v.hata_tur == "kimlik": return "Bağlantı kimliği alınamadı - Firebase konsolunda Anonim giriş kapalı olabilir. Mağaza ve kadro yüklenemez."
+	if v.durum == "cevrimdisi" and v.hata_tur == "okuma": return "Veri okunamıyor. Kurallarda oyuncuHavuzu ve kullanicilar dalları tanımlı mı?"
+	if v.durum == "cevrimdisi" and v.hata_tur.begins_with("giris:"): return "Giriş hatası: " + v.hata_tur.substr(6)
 	if v.durum == "cevrimdisi": return "Bağlantı kurulamadı - lig, transfer ve kayıt çalışmaz."
 	if v.durum == "baglaniyor": return "Bağlanılıyor…"
-	if v.kayit.is_empty(): return "Hesap bilgisi okunuyor…"
+	if v.kayit.is_empty() and not v.kayit_yuklendi: return "Hesap bilgisi okunuyor…"
 	if String(v.kayit.get("takimId", "")) == "": return "Henüz bir takımın yok. Lig sekmesinden takımını seç."
 	match String(v.kayit.get("durum", "")):
 		"": return "Takım kaydın tamamlanıyor…"
@@ -6579,7 +6625,7 @@ func analiz(mac_id: String):
 	var al := func(k): return v._dizi(kd.get(k, [])).filter(func(x): return x is Dictionary and String(x.get("name", "")) != "").map(_oy)
 	var ilk: Array = al.call("starting"); var yed: Array = al.call("bench"); var G := ilk.filter(func(x): return x.guc >= 0); var top_ := 0; for x in G: top_ += x.guc
 	var dz := String(t.get("formation", "")); var P: Array = m._pencere(String(t.get("name", "Rakip")), 1120); var g: VBoxContainer = P[1]
-	g.add_child(yz(dz + ((" · ilk 11 güç ort. %d" % int(round(float(top_) / G.size()))) if G.size() > 0 else ""), 16, SOL))
+	var bl := hb(12); g.add_child(bl); bl.add_child(m._logo(rid, 40)); bl.add_child(yz(dz + ((" · ilk 11 güç ort. %d" % int(round(float(top_) / G.size()))) if G.size() > 0 else ""), 16, SOL)); bl.get_child(1).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var L: Array = v.fikstur.values().filter(func(x): return x is Dictionary and x.get("played", false) and (String(x.get("homeId", "")) == rid or String(x.get("awayId", "")) == rid)); L.sort_custom(func(a, b): return float(a.get("week", 0)) > float(b.get("week", 0)))
 	var ag := 0; var yg := 0; for x in L: var ev: bool = String(x.homeId) == rid; ag += int(x.get("homeGoals" if ev else "awayGoals", 0)); yg += int(x.get("awayGoals" if ev else "homeGoals", 0))
 	var eks := (ilk + yed).filter(func(x): return x.st in ["suspended", "injured", "cards"])
@@ -6705,6 +6751,7 @@ func teklif_listesi(g: VBoxContainer, o: Dictionary):
 	var k := vb(0); k.add_child(yz("EN YÜKSEK TEKLİF", 14, Color("#f2c230"), T.Y9)); var h := hb(8); k.add_child(h); h.add_child(gen(yz(String(L[0].get("ad", "Takım")) + sen.call(L[0]), 19, TX, T.Y8))); h.add_child(yz("%s SL" % bin(L[0].get("tutar", 0)), 21, Color("#f2c230"), T.Y9)); g.add_child(kutu(k, Color(0.95, 0.76, 0.19, 0.14), Color(0.95, 0.76, 0.19, 0.5), 17, 16, 11))
 	if L.size() > 1: g.add_child(yz("TEKLİF VEREN DİĞER TAKIMLAR · %d" % (L.size() - 1), 14, Color(TX, 0.6), T.Y9))
 	for i in range(1, mini(L.size(), 20)): var r := hb(10); r.add_child(yz(str(i + 1), 16, SOL, T.Y9)); r.add_child(gen(yz(String(L[i].get("ad", "Takım")) + sen.call(L[i]), 17, TX, T.Y7))); r.add_child(yz("%s SL" % bin(L[i].get("tutar", 0)), 17, TX, T.Y8)); g.add_child(kutu(r, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.08), 13, 13, 7))
+	if L.size() > 20: g.add_child(orta(yz("+%d takım daha" % (L.size() - 20), 14, SOL)))
 
 # ── FORMA NUMARASI (formaNoAta) ──
 func no_satiri(id: String) -> Control:
@@ -6747,14 +6794,16 @@ func _forma_ic(k: VBoxContainer, mac_id: String):
 	for x in [[KA, "Sen"], null, [KB, "Rakip"]]:
 		if x == null: var vs := yz("vs", 20, SOL, T.Y8); vs.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ust.add_child(vs); continue
 		var q := vb(3); q.add_child(_forma_on(x[0], 74.0)); q.add_child(orta(yz(x[1], 16, TX, T.Y8))); ust.add_child(q)
-	var iki := hb(18); k.add_child(iki)
+	var iki := hb(18); k.add_child(iki); var eksik := false
 	for x in [["formaBen", "Kendi forman", A, fb], ["formaRakip", "Rakip forması", B, fr]]:
 		var s := vb(7); iki.add_child(gen(s)); s.add_child(yz(x[1], 16, SOL, T.Y8)); var h := hb(8); s.add_child(h)
 		for o in [["", "Otomatik"], ["ev", "İç saha"], ["dep", "Deplasman"]]:
 			var b := Button.new(); b.custom_minimum_size = Vector2(118, 104); var on: bool = x[3] == o[0]; T.dugme_zemin(b, T.kutu(Color(T.AC, 0.18) if on else T.S2, 17, T.AC if on else T.BR, 6, 6), TX, 15); var bv := vb(2); bv.alignment = BoxContainer.ALIGNMENT_CENTER; bv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); bv.mouse_filter = Control.MOUSE_FILTER_IGNORE; b.add_child(bv)
+			if o[0] != "" and not x[2].get("kit_" + o[0], true): b.disabled = true; b.modulate.a = 0.45; eksik = true
 			if o[0] == "": bv.add_child(orta(yz("Oto", 22, TX, T.Y9)))
 			else: var f: Array = sec.call(x[2], o[0]); var fo = _forma_on(f, 48.0); fo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; fo.mouse_filter = Control.MOUSE_FILTER_IGNORE; bv.add_child(fo)
 			bv.add_child(orta(yz(o[1], 14, TX if on else SOL))); b.pressed.connect(func(): m.ayarlar.yaz(x[0], o[0]); _forma_ic(k, mac_id)); h.add_child(gen(b))
+	if eksik: k.add_child(yz("Forması tanımlı olmayan takımda yalnızca Otomatik seçilebilir.", 15, SOL, T.Y5, true))
 	if m._main._renk_farki(KA[0], KB[0]) < 0.24: k.add_child(yz("İki forma çok benziyor; sahada ayırt etmek zor olabilir.", 16, Color("#f5c26b"), null, true))
 	k.add_child(yz("Yalnızca senin ekranında geçerli. İzleyiciler ve Puan Tablosu takımların gerçek formalarını görür.", 15, SOL, T.Y5, true))
 
@@ -6791,7 +6840,7 @@ func renk_ara(baslik: String, mevcut: String, secildi: Callable):
 		for c in kf.get_children(): c.queue_free()
 		for c in R.kategoriler(): kf.add_child(m._cip(String(c.label), D.kat == c.id, func(): D.kat = c.id; F.kat.call(); F.ton.call()))
 	F.kat.call(); F.ara.call(); e.text_changed.connect(func(_t): F.ara.call()); e.text_submitted.connect(func(_t): if D.son != "": bitir.call(D.son)); pr.toggled.connect(func(x): D.prem = x; F.ara.call())
-	var alt := hb(10); g.add_child(alt); alt.add_child(gen(m._dug("Vazgeç", P[2], true))); var cp := ColorPickerButton.new(); cp.text = "Serbest seç"; cp.custom_minimum_size = Vector2(0, 56); cp.edit_alpha = false; cp.color = Color.html(mevcut) if Color.html_is_valid(mevcut) else Color("#d8443a"); cp.popup_closed.connect(func(): bitir.call("#" + cp.color.to_html(false))); alt.add_child(gen(cp))
+	var alt := hb(10); g.add_child(alt); alt.add_child(gen(m._dug("Vazgeç", P[2], true))); var cp := ColorPickerButton.new(); cp.text = "Serbest seç"; cp.custom_minimum_size = Vector2(0, 56); cp.edit_alpha = false; cp.color = Color.html(mevcut) if Color.html_is_valid(mevcut) else Color("#d8443a"); cp.color_changed.connect(func(_c): cp.set_meta("degisti", true)); cp.popup_closed.connect(func(): if cp.has_meta("degisti"): bitir.call("#" + cp.color.to_html(false))); alt.add_child(gen(cp))
 func galeriden(yan: String):   # görselden baskın üç renk (formaGaleridenRenk)
 	DisplayServer.file_dialog_show("Görsel seç", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE, PackedStringArray(["*.png,*.jpg,*.jpeg,*.webp;Görseller;image/png,image/jpeg,image/webp"]), func(ok: bool, L: PackedStringArray, _i): if ok and L.size() > 0: _galeri_oku.call_deferred(yan, L[0]))
 func _galeri_oku(yan: String, yol: String):
@@ -6841,13 +6890,16 @@ func gb_yeni() -> int:
 # fotoğraf / video ekleme (SahaDestek yukle): fotoğraf 900 piksele küçültülür, video en fazla 50 MB
 var gb_ek := {}
 var gb_yuk := 0
+var gb_on: Texture2D
+var gb_boy := 0
 func gb_ekler(k: VBoxContainer):
 	var h := hb(10); k.add_child(h)
-	for x in [["photo", "Fotoğraf ekle", "Fotoğraf eklendi ✕", ["*.png,*.jpg,*.jpeg,*.webp;Görseller;image/*"]], ["video", "Video ekle", "Video eklendi ✕", ["*.mp4,*.webm,*.mov,*.3gp;Videolar;video/*"]]]:
+	for x in [["photo", "Fotoğraf ekle", "Fotoğraf eklendi ✕", ["*.png,*.jpg,*.jpeg,*.webp,*.bmp,*.gif,*.heic,*.heif,*.avif;Görseller;image/*"]], ["video", "Video ekle", "Video eklendi ✕", ["*.mp4,*.webm,*.mov,*.3gp;Videolar;video/*"]]]:
 		h.add_child(gen(m._dug(x[2] if gb_ek.has(x[0]) else x[1], func():
 			if gb_ek.has(x[0]): gb_ek.erase(x[0]); m._ac("geribildirim"); return
 			DisplayServer.file_dialog_show(x[1], "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE, PackedStringArray(x[3]), func(ok: bool, L: PackedStringArray, _i): if ok and L.size() > 0: _gb_yukle.call_deferred(x[0], L[0])), not gb_ek.has(x[0]))))
-	if gb_yuk > 0: k.add_child(yz("Dosya yükleniyor…", 15, Color("#f5c26b")))
+	if gb_on != null and (gb_yuk > 0 or gb_ek.has("photo")): var on := TextureRect.new(); on.texture = gb_on; on.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; on.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT; on.custom_minimum_size = Vector2(0, 130); k.add_child(on)   # gönderilecek fotoğrafın önizlemesi
+	if gb_yuk > 0: k.add_child(yz("Dosya yükleniyor… (%.1f MB)" % (gb_boy / 1048576.0), 15, Color("#f5c26b")))
 func _video_sn(b: PackedByteArray) -> float:   # MP4/MOV/3GP mvhd kutusundan süre; bulunamazsa 0
 	var im := PackedByteArray([0x6d, 0x76, 0x68, 0x64]); var i := b.find(0x6d)
 	while i >= 0 and i < b.size() - 40:
@@ -6861,14 +6913,15 @@ func _gb_yukle(tur: String, yol: String):
 	var b := FileAccess.get_file_as_bytes(yol); var uz := "jpg"; var mime := "image/jpeg"
 	if b.is_empty(): m._bildir("Dosya okunamadı"); return
 	if tur == "photo":
-		var t: Texture2D = v._gorsel_coz(b); if t == null: m._bildir("Fotoğraf açılamadı; JPEG ya da PNG dene"); return
+		var t: Texture2D = v._gorsel_coz(b); if t == null: t = v._gorsel_coz(preload("res://scripts/paylas.gd").gorsel_cevir(yol))
+		if t == null: m._bildir("Fotoğraf açılamadı; JPEG ya da PNG dene"); return
 		var im := t.get_image(); if im.is_compressed(): im.decompress()
-		var o := minf(1.0, 900.0 / maxf(im.get_width(), im.get_height())); im.resize(int(im.get_width() * o), int(im.get_height() * o), Image.INTERPOLATE_LANCZOS); im.convert(Image.FORMAT_RGB8); b = im.save_jpg_to_buffer(0.78)
+		var o := minf(1.0, 900.0 / maxf(im.get_width(), im.get_height())); im.resize(int(im.get_width() * o), int(im.get_height() * o), Image.INTERPOLATE_LANCZOS); im.convert(Image.FORMAT_RGB8); b = im.save_jpg_to_buffer(0.78); gb_on = ImageTexture.create_from_image(im)
 	else:
 		if b.size() > 50 * 1048576: m._bildir("Video en fazla 50 MB olabilir"); return
 		if _video_sn(b) > 180.0: m._bildir("Video en fazla 3 dakika olabilir"); return
 		uz = yol.get_extension().to_lower() if yol.get_extension().length() in [3, 4] else "mp4"; mime = {"webm": "video/webm", "mov": "video/quicktime", "3gp": "video/3gpp"}.get(uz, "video/mp4")
-	gb_yuk += 1; if m.sekme == "geribildirim": m._ac("geribildirim")
+	gb_yuk += 1; gb_boy = b.size(); if m.sekme == "geribildirim": m._ac("geribildirim")
 	var u: String = await v.dosya_yukle(b, "feedback/saha_" + v._temiz_anahtar(v.profil), uz, mime); gb_yuk -= 1
 	if u != "": gb_ek[tur] = u
 	else: m._bildir(("Fotoğraf" if tur == "photo" else "Video") + " yüklenemedi: " + v.son_yukleme_hata)
@@ -6900,20 +6953,39 @@ static func karsilastir(a: String, b: String) -> int:   # -1: a eski · harfler 
 	var p := x.get_string(2); var q := y.get_string(2)
 	if p.length() != q.length(): return -1 if p.length() < q.length() else 1
 	return 0 if p == q else (-1 if p < q else 1)
+var _serit: Button
 func _guncelle_bak():
 	var ger: bool = _min is Dictionary and karsilastir(YAPIM, String(_min.get("build", ""))) < 0
 	if not ger and _ekran: _ekran.queue_free(); _ekran = null
+	var giriste: bool = ana.giris_katman != null
+	if _serit and (not ger or not giriste): _serit.queue_free(); _serit = null
+	if ger and giriste:   # giriş ekranı: yalnız üst şerit; tam ekran pencere girişten sonra
+		if _ekran: _ekran.queue_free(); _ekran = null
+		if _serit == null:
+			_serit = Button.new(); _serit.theme = T.yazi_temasi(); _serit.text = "Uygulamanın yeni bir sürümü mevcut · Güncelle"; T.dugme_zemin(_serit, T.kutu(Color("#32d28c"), 18, Color("#5be3a6"), 22, 8), Color("#0b0b14"), 18, T.Y9); add_child(_serit)
+			_serit.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP); _serit.offset_top = 10; _serit.grow_horizontal = Control.GROW_DIRECTION_BOTH; _serit.pressed.connect(magaza_ac)
+		return
 	if not ger or _ekran or ana.oyun_acik: return
 	_ekran = Control.new(); _ekran.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); _ekran.theme = T.yazi_temasi(); add_child(_ekran)
 	var z := ColorRect.new(); z.color = Color(0.03, 0.03, 0.07, 0.96); z.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); _ekran.add_child(z)
 	var c := CenterContainer.new(); c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); _ekran.add_child(c); var p := PanelContainer.new(); p.custom_minimum_size.x = 620; p.add_theme_stylebox_override("panel", T.kutu(Color("#15152a"), 28, Color("#3a3460"), 34, 26)); c.add_child(p)
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 11); p.add_child(v); var y := func(m: String, b: int, r: String, f: Font, orta := true): var l := T.yazi(m, b, Color(r), f); l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if orta else HORIZONTAL_ALIGNMENT_LEFT; v.add_child(l)
 	y.call("Uygulamanın Yeni Bir Sürümü Mevcut", 27, "#ffffff", T.Y9); y.call("SAHA", 18, "#a9a6c9", T.Y6); y.call("Yenilikler", 20, "#b36bff", T.Y9, false)
-	y.call(String(_min.get("mesaj", "")) if _min.get("mesaj") else "Yeni sürümün notları Ayarlar > Yenilikler bölümünde.", 17, "#ecebf5", T.Y5, false); y.call("Uygulamayı kullanmaya devam etmek için güncelle.", 15, "#a9a6c9", T.Y5, false)
+	y.call(String(_min.get("mesaj", "")) if _min.get("mesaj") else "Oyunda iyileştirmeler ve düzeltmeler var.", 17, "#ecebf5", T.Y5, false); y.call("Uygulamayı kullanmaya devam etmek için güncelle.", 15, "#a9a6c9", T.Y5, false)
 	var g := Button.new(); g.text = "Güncelle"; g.custom_minimum_size.y = 62; T.dugme_zemin(g, T.kutu(Color("#32d28c"), 24, Color("#5be3a6"), 20, 8), Color("#0b0b14"), 21, T.Y9); g.pressed.connect(magaza_ac); v.add_child(g); y.call("Yüklü: %s · Yeni: %s" % [YAPIM, _min.build], 13, "#6f6c90", T.Y5)
 func magaza_ac():   # Uygulama Merkezi'nde bu uygulamanın sayfası; kurulu değilse mağazanın kendisi iner
 	var pk := "com.azat.sahagodot"
 	if OS.get_name() != "Android" or OS.shell_open("uygulamamerkezi://paket/" + pk) != OK: OS.shell_open(MAGAZA)
+# Canlı tanı (saha.html SahaSensor): bozuk konum, donan saat, takılan duran top, sahadan çıkıp kalan top yöneticiye bildirilir
+var _sz := {"sure": -1.0, "saat": 0, "duran": 0, "dis": 0}
+func _sensor():
+	if ana.ag_rol == "konuk" or ana.ant_tur != "" or ana.demo or get_tree().paused: _sz = {"sure": -1.0, "saat": 0, "duran": 0, "dis": 0}; return
+	var p: Vector3 = ana.top.position; var oyunda: bool = ana.durum == "oyun"
+	_sz.saat = _sz.saat + 3 if oyunda and is_equal_approx(_sz.sure, ana.sure) else 0; _sz.sure = ana.sure
+	_sz.duran = _sz.duran + 3 if ana.durum == "duran" else 0; _sz.dis = _sz.dis + 3 if oyunda and (absf(p.x) > ana.SAHA_X + 6.0 or absf(p.z) > ana.SAHA_Z + 6.0) else 0
+	for x in [["nan", not p.is_finite() or ana.oyuncular.any(func(o): return not o.position.is_finite()), "Bozuk konum (NaN)"], ["saat", _sz.saat >= 12, "Maç saati ilerlemiyor"], ["duran", _sz.duran >= 45, "Duran top takıldı"], ["dis", _sz.dis >= 9, "Top saha dışında kaldı"]]:
+		if x[1] and not _dedi.has("sz_" + x[0]): _dedi["sz_" + x[0]] = 1; ana.hizmet.kayit("saha_oyun", "uyari", x[2], {"durum": ana.durum, "sure": int(ana.sure), "top": str(p)})
+
 func _process(dt):
 	_t += dt; if _t < 3.0: return
 	_t = 0.0; if ana.veri == null: return
@@ -6924,6 +6996,7 @@ func _process(dt):
 	if not _ag_var():
 		if not _dedi.has("yok"): _dedi["yok"] = 1; ana._bildir("İnternet bağlantısı yok")
 	else: _dedi.erase("yok")
+	_sensor()
 	if online and not _dedi.has("tasarruf") and _tasarruf(): _dedi["tasarruf"] = 1; ana._bildir("Veri tasarrufu açık: online maçta gecikme olabilir.")
 	if online and ana.ag_ol.rtt > 350.0 and not _dedi.has("rtt"): _dedi["rtt"] = 1; ana.hizmet.kayit("saha_ag", "ag", "Online gecikme %d ms" % roundi(ana.ag_ol.rtt), {"rtt": "%dms" % roundi(ana.ag_ol.rtt), "anlami": "İki cihaz arasındaki gidiş-dönüş süresi yüksek.", "oneri": "Daha güçlü bağlantıdaki cihazın odayı kurması gecikmeyi azaltır."}); ana._bildir("Bağlantı zayıf: online maçta gecikme var. Wi-Fi ya da 4G önerilir.")
 	if not _dedi.has("pil"):
@@ -7022,11 +7095,13 @@ func uygula():
 	_mesaj.text = m if m != "" else "SAHA şu an bakımda. Kısa süre içinde tekrar açılacaktır."
 	_zaman.text = _tarih(mt.get("endAt")) if mt is Dictionary else ""; _zaman.visible = _zaman.text != ""
 	if _ekran.visible: return
-	_ekran.visible = true
+	_ekran.visible = true; _tani()
 	if ana.ses: ana.ses.bakimda = true; ana.ses.muzik_dur()
 	if ana.oyun_acik and not get_tree().paused and ana.ag_rol == "": _durdurdum = true; get_tree().paused = true   # yarım maç sonucu yazılmasın
 	elif ana.oyun_acik and ana.ag_rol != "": ana.ag_ek.yaz(true)
 
+func _tani():   # saha.html bakimEkraniGosterildi
+	if not has_meta("tani"): set_meta("tani", true); ana.hizmet.kayit("saha_oyun", "bilgi", "bakimEkraniGosterildi", {"giris": not ana.oyun_acik})
 func _tarih(v) -> String:
 	if v == null or not (v is float or v is int): return ""
 	var d := Time.get_datetime_dict_from_unix_time(int(float(v) / 1000.0) + int(Time.get_time_zone_from_system().bias) * 60)
@@ -7068,5 +7143,34 @@ func _process(dt):
 	_t = 0.0; _dinle()
 	if girdi: uygula()   # 'auto' kipinde karar saate bağlı
 
+##### GODOT: main.gd (bölüm)
+func _ekonomi_dongu():
+	if _ekonomi_suruyor or oyun_acik or menu_katman == null or not menu_katman.visible or not veri.kendi_kadro_var() or veri.durum == "ornek": return
+	_ekonomi_suruyor = true
+	if Time.get_unix_time_from_system() - _ekonomi_t > 15.0:
+		_ekonomi_t = Time.get_unix_time_from_system()
+		await veri.tazele_ekonomi()
+		if menu and not menu.has_meta("onay_acik") and not menu._mesgul: menu.tazele()
+	var n: int = await veri.satislari_tamamla()
+	if n > 0 and menu: menu.tazele(); _bildir("Satış tamamlandı: SL hesabına geçti")
+	var b: Array = await veri.artirma_denetle()
+	for m in b: _bildir(m)
+	if b.size() > 0: await veri.tazele_ekonomi(); if menu: menu.tazele()
+	_ekonomi_suruyor = false
+
+# Menü üstünde kısa bildirim (saha.html sahaBildir)
+var _bild := []            # sıradaki bildirimler: üst üste binmez, sırayla gösterilir (maçta da görünür)
+var _bild_kat: CanvasLayer
+
+##### GODOT: main.gd (bölüm)
+func _cikis(unut := true):
+	hizmet.durdur(); arkadas.durdur(); bakim_ek.girdi = false
+	veri.cikis(unut)
+	if menu_katman: menu_katman.queue_free(); menu_katman = null; menu = null
+	giris_katman = CanvasLayer.new(); giris_katman.layer = 10; add_child(giris_katman)
+	var g = Giris.new(); giris_katman.add_child(g); g.bakim_ek = bakim_ek; g.kur(veri)
+	g.girildi.connect(_giristen_sonra)
+
+
 ##### main.gd (yalnız işlev adları)
-dizilis_yerleri _ready _dunya _saha _malzeme _kutu _stadyum _stat_uygula _kaleler _forma _yerinde_animasyon _takimlar _baslama_vurusu _gol_oldu _gol_iptal_faul _gol_iptal_ofs kisa_kod yazi_rengi _serbest hud_tabela _gol_say _out_oldu _ek_test _kol_test _process _3b_guncelle _kaydirma_gecir _kaydir_test _dokunus _surukle _physics_process hy _duran_bekliyor _kullanici _oyuncu_degistir _orta_uygun _verkac_dene _verkac_adim _pas _sut _kapali _top_kontrol _ceza_sahasinda _yapay_zeka _varis _bolge _talimat _son_savunmaci _topla_karar _en_yakin_rakip _kaleci _duran_ai _kamera _duran_kamera _senaryo _tr_buyuk _kisa _veri_hazir _klip_test _medya_test ozel_uygula _ozel_test _takimlari_kur _renk_farki _boya _isimler _giristen_sonra _menu_goster _mac_baslat _baslama_yer _mac_gir _cikis _ayar_uygula _perf_adim _perf_yaz _dizilis_uygula _ekonomi_dongu _bildir _bildir_goster bos_istat _yon_ayarla sure_ayarla _mac_sifirla mac_saniye mac_dakika mac_ek_dakika _saat_metni _saat_adim _uzatma_ver canli_olay _olay _devre_arasi _ikinci_yari _mac_bitti _toren_uygun mac_puani mac_mvp sonuc_paylasilir sonuc_verisi _takim_yonetici sonuc_paylas sonuc_gorsel mac_ici_kadro _toren dizilis_adi figur_yap _oncesi_ac _oncesi_bilgi mac_sonucu _ofs_temizle _ofs_hesapla _ofs_cal _dokunus_izle _dogso _faul _kart_ver _kirmizi _kayma_temas _sek _ai_kayma _duran_baslat _duran_atici _atici_yer _atici_geliyor _baraj_kur _duran_hedef degisim_iste _degisim_uygula _ekran _panel_kapat _duraklat _devam _devre_paneli _mac_sonu_paneli _mactan_cik _test_ekran _s _kart_ses _direk _ant_basla _ant_kur _ant_sonuc _ant_adim _kullanici_kaleci _kamera_dunya _penalti_vur _hedef_hiz _pen_dal _hrk_basla _hrk_temizle _hrk_halka _hrk_koni _hrk_gizle _hrk_goster _hrk_top_basina _hrk_kur _hrk_kapi_yeni _hrk_panel _hrk_en_iyi _hrk_en_iyi_yaz _hrk_rekor _hrk_sonuc _hrk_seri_sonuc _hrk_test _hrk_kale_cikis _orta_yukseklik _hrk_kafa_vur _hrk_ai _hrk_adim _hrk_pas_ver _hrk_oto dinamik_kat _gecmis _gecmis_yaz _pas_manuel _kamera_modu _nitelik_ata _hiz_katlari _nit_taban _kond_carpan _moral_sifirla _moral_gol _nit_guncelle _kondisyon_adim _sakatlik_ver _oyist _gelisim_mac_sonu _sutcu _takim_uyum_kat _yorgunluk_yaz _hud_kond _sakat_test _kaleci_elde _kullanici_kaleci_elde _elde_test _hakemleri_kur _resmi_hareket _hk_yumusat _ofs_cizgi_x _hakemler_adim _hakem_kart _hakem_gosterir _bayrak_kaldir _yan_hakem_tac _var_pen_yok _var_pen_var _var_sari klip _klip_ekle _kayit_adim _ofs_foto _var_ofs_incele _var_uygun _var_baslat _var_monitor_kur _var_adim var_yayin _var_karar_goster _var_bitir _var_tekrar_hazirla _cizgi _var_tekrar_adim _var_tekrar_bitir _var_kamera _var_kacan_kontrol _bos _kacan_pen _kacan_serbest _var_gol_test _var_faul_test gecis _tekrar_dugme _gol_tekrar_basla _gol_tekrar_bitir _tekrar_aci _gol_tekrar_adim _kayit_kare _pen_atis_gerekli _pen_atis_baslat _pen_atici_sec _pen_atis_kur _pen_atis_adim _pen_sonuc _pen_karar _pen_atis_bitir _pen_mac_bitir _hava_aktif _hava_fizik _top_fizik_uygula _hava_uygula _yagis_kur _talimat_test _kamera_degistir kontrol_duzen_ac _kontrol_duzen_bitti _baski_kosulu _kaleci_cik_kosulu _kaleci_cik _beceri _beceri_adim _mudahale _zaman _oto_kontrol _kontrol_test _ag_kur ag_mac_baslat _oda_kadro _oda_kadro_uygula _en_yakin _ag_girdi_al konuk_degisim benim_no kaleci_rengi sort_rengi _uzak_yeni _uzak_oyuncu _y2 _ag_diz _ag_host_adim _baglam_on _stad_adi _baglam_son _mvp_paket _ag_konuk_girdi _ag_girdi_yaz _ag_paket_al _ag_ara _konuk_adim _bag_basla _bag_durdur _bag_adim _hukmen_bitir _aktif_oda_yaz _aktif_oda_sil _kurtar_adim _geri_don_kontrol _geri_don_uygula ag_birak _oda_kod_uret oda_olustur oda_gir _oda_dinlemeye_basla _oda_isle rovans_iste rovans_durum _rovans_izle oda_baslat oda_cik _ag_test_yaz lig_taraf lig_lobi_gir _lobi_adim _lig_baglam _ev_olay _istat_ev_dep _lig_canli_adim _lig_sonuc_yaz _mac_sonu_kayit _lig_canli_ek _hava_deg_kur _hava_deg_adim _hava_gecis_baslat _hava_gecis_adim _konuk_hava _egt_olay _egt_girdi _egt_basla _egt_kilit _egt_adim_kur _egt_top_uzak _egt_sut_kur egt_sut_konum egt_sut_oyuncu _egt_halka_koy _egt_tuslar _egt_kart_ciz _egt_adim _egt_temizle _egt_bitir _hava_topu _top_blok _kafa_dene _kafa_vur _kafa_uzaklastir korner_var_sec _korner_kur _korner_vur _ucus_y _baraj_ustu _serbest_vur _baraj_kosul baraj_zipla baraj_kisi_sec _duran_panel _ant_korner_atici
+dizilis_yerleri _ready _dunya _saha _malzeme _kutu _stadyum _stat_uygula _kaleler _forma _yerinde_animasyon _takimlar _baslama_vurusu _gol_oldu _gol_iptal_faul _gol_iptal_ofs kisa_kod yazi_rengi _serbest hud_tabela _gol_say _out_oldu _ek_test _ara_test _kol_test _process _3b_guncelle _kaydirma_gecir _kaydir_test _dokunus _surukle _physics_process hy _duran_bekliyor _kullanici _oyuncu_degistir _orta_uygun _verkac_dene _verkac_adim _pas _sut _kapali _top_kontrol _ceza_sahasinda _yapay_zeka _varis _bolge _talimat _son_savunmaci _topla_karar _en_yakin_rakip _kaleci _duran_ai _kamera _duran_kamera _senaryo _tr_buyuk _kisa _veri_hazir _klip_test _medya_test ozel_uygula _ozel_test _takimlari_kur _renk_farki _boya _isimler _giristen_sonra _menu_goster _mac_baslat _baslama_yer _mac_gir _cikis _ayar_uygula _perf_adim _perf_yaz _dizilis_uygula _ekonomi_dongu _bildir _bildir_goster bos_istat _yon_ayarla sure_ayarla _mac_sifirla mac_saniye mac_dakika mac_ek_dakika _saat_metni _saat_adim _uzatma_ver canli_olay _olay _devre_arasi _ikinci_yari _mac_bitti _toren_uygun mac_puani mac_mvp sonuc_paylasilir sonuc_verisi _takim_yonetici sonuc_paylas sonuc_gorsel mac_ici_kadro _toren dizilis_adi figur_yap _oncesi_ac _oncesi_bilgi mac_sonucu _ofs_temizle _ofs_hesapla _ofs_cal _dokunus_izle _dogso _faul _kart_ver _kirmizi _kayma_temas _sek _ai_kayma _duran_baslat _duran_atici _atici_yer _atici_geliyor _baraj_kur _duran_hedef degisim_iste _degisim_uygula _ekran _panel_kapat _duraklat _devam _devre_paneli _mac_sonu_paneli _mactan_cik _test_ekran _s _kart_ses _direk _ant_basla _ant_kur _ant_sonuc _ant_adim _kullanici_kaleci _kamera_dunya _penalti_vur _hedef_hiz _pen_dal _hrk_basla _hrk_temizle _hrk_halka _hrk_koni _hrk_gizle _hrk_goster _hrk_top_basina _hrk_kur _hrk_kapi_yeni _hrk_panel _hrk_en_iyi _hrk_en_iyi_yaz _hrk_rekor _hrk_sonuc _hrk_seri_sonuc _hrk_test _hrk_kale_cikis _orta_yukseklik _hrk_kafa_vur _hrk_ai _hrk_adim _hrk_pas_ver _hrk_oto dinamik_kat _gecmis _gecmis_yaz _pas_manuel _kamera_modu _nitelik_ata _hiz_katlari _nit_taban _kond_carpan _moral_sifirla _moral_gol _nit_guncelle _kondisyon_adim _sakatlik_ver _oyist _gelisim_mac_sonu _sutcu _takim_uyum_kat _yorgunluk_yaz _hud_kond _sakat_test _kaleci_elde _kullanici_kaleci_elde _elde_test _hakemleri_kur _resmi_hareket _hk_yumusat _ofs_cizgi_x _hakemler_adim _hakem_kart _hakem_gosterir _bayrak_kaldir _yan_hakem_tac _var_pen_yok _var_pen_var _var_sari klip _klip_ekle _kayit_adim _ofs_foto _var_ofs_incele _var_uygun _var_baslat _var_monitor_kur _var_adim var_yayin _var_karar_goster _var_bitir _var_tekrar_hazirla _cizgi _var_tekrar_adim _var_tekrar_bitir _var_kamera _var_kacan_kontrol _bos _kacan_pen _kacan_serbest _var_gol_test _var_faul_test gecis _tekrar_dugme _gol_tekrar_basla _gol_tekrar_bitir _tekrar_aci _gol_tekrar_adim _kayit_kare _pen_atis_gerekli _pen_atis_baslat _pen_atici_sec _pen_atis_kur _pen_atis_adim _pen_sonuc _pen_karar _pen_atis_bitir _pen_mac_bitir _hava_aktif _hava_fizik _top_fizik_uygula _hava_uygula _yagis_kur _talimat_test _kamera_degistir kontrol_duzen_ac _kontrol_duzen_bitti _baski_kosulu _kaleci_cik_kosulu _kaleci_cik _beceri _beceri_adim _mudahale _zaman _oto_kontrol _kontrol_test _ag_kur ag_mac_baslat _oda_kadro _oda_kadro_uygula _en_yakin _ag_girdi_al konuk_degisim benim_no kaleci_rengi sort_rengi _uzak_yeni _uzak_oyuncu _y2 _ag_diz _ag_host_adim _baglam_on _stad_adi _baglam_son _mvp_paket _ag_konuk_girdi _ag_girdi_yaz _ag_paket_al _ag_ara _konuk_adim _bag_basla _bag_kapat _bag_durdur _bag_adim _hukmen_bitir _aktif_oda_yaz _aktif_oda_sil _kurtar_adim _geri_don_kontrol _geri_don_uygula ag_birak cihaz_puani _oda_kod_uret oda_olustur oda_gir _oda_mac_birak _oda_mac_dinle _konuk_bitir _oda_dinlemeye_basla _oda_isle rovans_iste rovans_durum _rovans_izle oda_baslat oda_cik _ag_test_yaz lig_taraf lig_lobi_gir _lobi_adim _lig_baglam _ev_olay _istat_ev_dep _lig_canli_adim _lig_sonuc_yaz _mac_sonu_kayit _lig_canli_ek _hava_deg_kur _hava_deg_adim _hava_gecis_baslat _hava_gecis_adim _konuk_hava _egt_olay _egt_girdi _egt_basla _egt_kilit _egt_adim_kur _egt_top_uzak _egt_sut_kur egt_sut_konum egt_sut_oyuncu _egt_halka_koy _egt_tuslar _egt_metin _egt_kart_ciz _egt_adim _egt_temizle _egt_bitir _hava_topu _top_blok _kafa_dene _kafa_vur _kafa_uzaklastir korner_var_sec _korner_kur _korner_vur _ucus_y _baraj_ustu _serbest_vur _baraj_kosul baraj_zipla baraj_kisi_sec _duran_panel _ant_korner_atici
