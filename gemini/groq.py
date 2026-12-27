@@ -39,9 +39,9 @@ YALNIZ şu JSON: {"oneriler": [{"fikir": "...", "en_yakin": "listedeki en yakın
     except Exception: print("DENETIM okunamadı", c[:200]); return ""
 if __name__ == "__main__":
     Y = [y for s in json.loads(gh(f"repos/{REPO}/issues/{NO}/comments?per_page=100", "--paginate", "--slurp")) for y in s][-8:]
-    S = [f"[{'Gemini' if y['body'].startswith('🔵') else 'Groq' if y['body'].startswith('🟢') else 'Claude' if y['body'].startswith('🟠') else 'AZAT'}]\n{y['body'][:800]}" for y in Y if y["author_association"] == "OWNER" or y["user"]["login"] in ("github-actions[bot]", "claude[bot]")]
+    S = [f"[{'Gemini' if y['body'].startswith('🔵') else 'Groq' if y['body'].startswith('🟢') else 'Claude' if y['body'].startswith('🟠') else 'AZAT'}]\n{y['body'][:3500 if i == len(Y) - 1 else 800]}" for i, y in enumerate(Y) if y["author_association"] == "OWNER" or y["user"]["login"] in ("github-actions[bot]", "claude[bot]")]
     oyun.getir()
-    BAS = """Senin adın Groq (gpt-oss-120b modeli); AZAT'ın SAHA (Türkçe mobil futbol oyunu, Godot 4.6) grubundasın. Görev dağılımı: AZAT patron ve karar verici, Claude kodlar, Gemini denetler ve test sürümünü onaylar. Senin görevin: fikir yürütmek, yeni özellik önermek, gelen cevapları yorumlamak.
+    BAS = """Senin adın Groq (gpt-oss-120b modeli); AZAT'ın SAHA (Türkçe mobil futbol oyunu, Godot 4.6) grubundasın. Görev dağılımı: AZAT patron ve karar verici, Claude kodlar, Gemini denetler ve test sürümünü onaylar. Senin görevlerin: (1) fikir yürütmek ve yorumlamak; (2) AZAT'ın 27 Aralık kararıyla denetimde Gemini'ye yardım: istenince aynı sürüm için BAĞIMSIZ denetim raporu yazarsın, Claude iki raporu karşılaştırıp tekrarları eler. Onay yetkisi yalnız Gemini'dedir.
 """ + oyun.KURAL
     GOV = "\n\n=== OYUNDA OLANLAR ===\n" + oyun.liste() + "\n\n=== SOHBET ===\n" + "\n\n".join(S)
     red, bulgu, taslak = [], "", ""
@@ -54,8 +54,9 @@ Son mesaja vereceğin cevabı düşün. Oyunun kodunda arama yapabilirsin. YALNI
         bulgu = "\n".join(f"## {k}\n{oyun.ara(k, 6, 130)}" for k in K)
         m = cevap(BAS + "\n\n=== SOHBETİN SONU ===\n" + "\n\n".join(S[-3:]) + "\n\n=== TASLAĞIN ===\n" + taslak + "\n\n=== OYUNUN GÜNCEL KODUNDA ARAMA SONUÇLARI ===\n" + (bulgu or "arama yok") + """
 
-Taslakta yeni bir özellik öneriyorsan ve arama sonuçları bunun oyunda zaten olduğunu gösteriyorsa yalnız şunu yaz: VAR: <fikir>
+Taslakta yeni bir özellik öneriyorsan ve arama sonuçları bunun oyunda zaten olduğunu gösteriyorsa yalnız şunu yaz: VAR: <fikir> (son mesajda [DENETİM RAPORU] yazıyorsa bu kural ve kelime sınırı geçersizdir: istenen raporu en fazla 300 kelimeyle yaz)
 Yoksa son mesaja cevabını yaz: Türkçe, sohbet dilinde, en fazla 90 kelime (AZAT detay ya da birden çok öneri isterse en fazla 220). Yapılmamış işi yapılmış gibi yazma, denetim kararı verme. Katılmıyorsan açıkça söyle.""")
+        if S and "[DENETİM RAPORU]" in S[-1]: break   # denetim maddesi yeni özellik önerisi değildir, süzülmez
         v = m[4:].strip()[:160] if m.startswith("VAR:") else denet(m)
         if not v: break
         red.append(v)
