@@ -1,0 +1,1193 @@
+// durma[] artık MAÇ İÇİ OYUN SÜRESİ (futbol saniyesi) tutar. Önceden gerçek saniye tutulup
+// yarı süresine oranlanıyordu; aynı gol kutlaması 3 dk'lık maçta ~2 dk, 90 dk'lık maçta
+// birkaç saniye uzatma üretiyordu - uzatma olaylara değil yöneticinin seçtiği süreye bağlıydı.
+// Artık oyundaki her duraklama, oyunun kendi temposundaki (her gerçek saniye = DURMA_OYUN_SN
+// futbol saniyesi) karşılığıyla sayılır; aynı olaylar hangi süre seçilirse seçilsin AYNI
+// uzatmayı verir. Katsayı 6: yöneticinin örnek verdiği 15 dk'lık maçın temposu (90/15).
+const DURMA_OYUN_SN = 6;
+let running = false, bitti = false, frozen = 0, duraklat = false;
+let mod = 'mac';                       // 'mac' | 'iki' | 'antrenman'
+let ctrl2 = null;                      // 2. oyuncunun kontrol ettiği (B takımı)
+const OYN = [ {c:0, ch:false, st:100, mc:0}, {c:0, ch:false, st:100, mc:0} ];
+let sonDokunan = 0, sonDokunanOyuncu = null;
+// ASİST İÇİN: Gol atan oyuncudan ÖNCE topa dokunan takım arkadaşı. Futbolda asist,
+// gole giden son pastır - bu yüzden şut anında değil, PAS anında güncellenir.
+// Rakip dokunduğunda temizlenir: araya rakip girdiyse o pas artık asist sayılmaz.
+let sonPasOyuncu = null, sonPasTakim = -1;
+let duran = null, faulCd = 0, avantaj = null;
+let ofsaytAday = [], ofsaytTakim = -1;
+// ══ FUTBOL KURALLARI DENETİMİ (2026-09-22-P, kullanıcı: "futbolda olup SAHA'da olmayanı ekle,
+// olanı kontrol et") - eklenen/düzeltilen kuralların durum değişkenleri:
+//  duranSonrasi : son duran top atıldıktan sonra BAŞKA bir oyuncu topa dokunana kadar dolu.
+//                 Taçtan ve endirekt serbest vuruştan DOĞRUDAN gol olmaz (Kural 15/13);
+//                 penaltı sürerken devre bitmez (Kural 7) - ikisi de bu bilgiyle karar verir.
+//  sonVurusTuru : topa son dokunuşun biçimi ('pas'|'sut'|'surus'|'tac'|'kafa'|'sekme').
+//                 Geri pas kuralı (Kural 12): takım arkadaşının AYAKLA bilerek verdiği ya da
+//                 taçla attığı topu kaleci ELLE alamaz; kafa ve sekme serbest.
+//  bekleyenKart : avantaj uygulanan faulün kartı, oyun ilk durduğunda gösterilir (Kural 12).
+let duranSonrasi = null, sonVurusTuru = '', bekleyenKart = [];
+// GERÇEK DOKUNUŞ (2026-09-22-R, kullanıcı: "goller geçersiz sayılıyor"):
+// KÖK SEBEP (benim önceki sürümümdeki hata): "Duran toptan sonra başka biri dokundu mu"
+// yalnızca topKontrol'de (topu ayakla alma) izleniyordu. Taçtan/ortadan gelen topa DOĞRUDAN
+// vurulan şut ya da kafa (sut) topKontrol'den geçmiyor - kısıt kalkmadan kalıyor ve gol
+// "taçtan doğrudan gol" sayılıp iptal ediliyordu. Ayrıca topKontrol'deki kontrol, topun
+// 2.4 m üstünden geçtiği (hiç dokunmayan) oyuncuyu da dokunmuş sayıyordu.
+// ÇÖZÜM: Topa gerçekten dokunulan HER noktada (ayakla alma, göğüs, ilk dokunuş, şut, kafa,
+// pas, kayarak müdahale) bu işlev çağrılır.
+function topaDokundu(p){
+  if (!p) return;
+  // Santra: santra yapan takımın oyuncusu topa dokundu - oyun başlar (bkz. SANTRA KURALI).
+  if (window._santra && p.team === window._santra.takim) window._santra = null;
+  // Pas alıcısı: pasör dışında biri topa dokundu - pas tamamlandı ya da kesildi.
+  if (window._pasAlici && p !== window._pasAlici.pasor) window._pasAlici = null;
+  try{ var _ib = window._isimPasBekle; if(_ib && p !== _ib.p){ window._isimPasBekle = null; if(_ib.q === p && Date.now() - _ib.t < 4000) isimSoyle(p, 'normal', 0); } }catch(e){}
+  try{
+    var sp = window._sonPasBekle;
+    if(sp && p !== sp.p){ if(p.team === sp.takim) (sp.takim === 0 ? istat.a : istat.b).isabetliPas++; window._sonPasBekle = null; }
+  }catch(e){self.__ds&&self.__ds(18248,e)}
+  if (duranSonrasi && p !== duranSonrasi.atan) duranSonrasi = null;
+  // Ofsaytta OLMAYAN bir takım arkadaşı topu oynadı: eski adaylar geçersiz (Kural 11).
+  if (ofsaytTakim === p.team && ofsaytAday.indexOf(p) < 0 && p !== sonDokunanOyuncu) ofsaytTemizle();
+}
+// Top şu an bir TAKIM ARKADAŞININ ayağında mı (sürüyor)? O zaman p topa vuramaz/alamaz.
+function arkadasSuruyor(p){
+  const s = sonDokunanOyuncu;
+  return !!(p && s && s !== p && !s.dis && s.team === p.team && sonVurusTuru === 'surus'
+    && Math.hypot(ball.position.x - s.obj.position.x, ball.position.z - s.obj.position.z) < 1.6);
+}
+// Ofsayt pozisyonundaki oyuncu topa (ilk vuruşla dahil) oynarsa ofsayt çalınır.
+function ofsaytMi(p){ return !!(p && ofsaytTakim === p.team && ofsaytAday.indexOf(p) >= 0); }
+function bekleyenKartlariGoster(){
+  if (!bekleyenKart.length) return;
+  const liste = bekleyenKart; bekleyenKart = [];
+  liste.forEach(k => { try{ if (k.p && !k.p.dis) kartVer(k.p, k.agir); }catch(e){_sessiz(e,'bekleyenKartlariGoster:2808','saha_oyun');} });
+}
+
+/* ══ SAHA KADRO EŞİTLEME (2026-09-27-C) ════════════════════════════════════════════════
+   KULLANICI TALEBİ: "Puan tablosundaki SAHA tarafı için tüm oyuncuları SAHA uygulamasındaki
+   oyuncularla aynı yap; admin gerçek oyuncuları satışa koyduğunda satın alındıktan sonra
+   kadrolarında görünecek; şimdilik onların yerine farklı oyuncular koy."
+   KÖK SEBEP: İki ayrı oyuncu listesi vardı. Puan tablosu (sahaVeri/leagues/../teams/../squad)
+   yöneticinin girdiği GERÇEK kadroyu, SAHA ise kullanıcının oyuncuHavuzu'ndaki kadrosunu
+   gösteriyordu; fikstür maçında sahaya gerçek isimler çıkıyor, "Kadrom" başka isimler
+   gösteriyordu. Ayrıca başlangıç kadroları sabit bir listeden üretildiği için farklı
+   takımlarda AYNI isimler oluşabiliyordu (gol kralı ada göre eşleştiği için karışırdı).
+   ÇÖZÜM: SAHA tarafında takımın squad'ı = SAHA kadrosu (tek kaynak).
+     · Sahibi olan takım : kullanıcının ilk 11 + yedekleri (havuzId ile bağlı).
+     · Sahipsiz takım    : takıma özel, ligde benzersiz yer tutucu oyuncular (yerTutucu:true).
+       Kullanıcı o takımı seçince başlangıç kadrosu BU isimlerle kurulur - iki taraf aynı kalır.
+     · Gerçek kadro silinmez: 'squadGercek' alanına bir kez arşivlenir; yönetici
+       "Lig Oyuncuları (A–Z)" listesinden satışa sunar, satın alan kullanıcının kadrosunda
+       (dolayısıyla puan tablosunda) görünür.
+   Bu blok admin.html ve saha.html'de BİREBİR aynıdır - biri değişirse diğeri de değişmeli. */
+var SAHA_AD_ON = ['Ahmet','Ali','Alp','Aras','Atakan','Aykut','Batuhan','Berat','Berkay','Bora',
+  'Burak','Can','Caner','Cengiz','Cihan','Çağan','Doğukan','Egemen','Emirhan','Enes','Erdem','Erkan',
+  'Ersin','Eymen','Fatih','Ferhat','Gökay','Gökhan','Güney','Hakan','Halit','Harun','İlker','İsmail',
+  'Kaan','Kayra','Kemal','Koray','Kutay','Mert','Metin','Mirza','Nazım','Necati','Oğuz','Orhan',
+  'Osman','Özgür','Rıza','Samet','Sefa','Selçuk','Semih','Serdar','Taha','Talha','Taner','Tayfun',
+  'Tuna','Tuğra','Uğur','Utku','Vedat','Yağız','Yasin','Yavuz','Zafer','Ziya','Oktay','Arda'];
+var SAHA_AD_SOY = ['Akbaş','Akgül','Aktaş','Alkan','Altun','Avcı','Aydemir','Bayram','Bektaş',
+  'Bozkurt','Coşkun','Çakmak','Çınar','Demirci','Dinç','Duman','Durmaz','Ekinci','Eroğlu','Genç',
+  'Gündoğdu','Güler','Gürbüz','Işıkçı','İnce','Kahraman','Karaca','Karakaya','Kartal','Kavak',
+  'Keskin','Kılınç','Kocabaş','Korkut','Kurtoğlu','Oral','Orhon','Özbek','Özdemir','Özkan','Öztaş',
+  'Parlak','Sağlam','Sarıkaya','Sevim','Soydan','Sönmez','Şahinler','Taşkın','Tekin','Temiz',
+  'Toprakçı','Tosun','Uysal','Varol','Yalın','Yaman','Yavuzer','Yener','Yıldırım','Yurt','Zengin',
+  'Akyol','Ateşoğlu','Balcı','Cömert','Dalkılıç','Erbil','Gezer','Kalkan'];
+var SAHA_SABLON_MEVKI = ['KL','SLB','STP1','STP2','SĞB','SLK','DOS','OOS','SĞK','SF','GF',
+                         'KL','STP1','SĞB','DOS','OOS','SĞK','SF'];
+var SAHA_SABLON_NO    = [1,3,4,5,2,11,6,8,7,9,10,12,13,14,15,16,17,18];
+var SAHA_NO_TERCIH = {'KL':1,'SĞB':2,'SLB':3,'STP1':4,'STP2':5,'DOS':6,'SĞK':7,'OOS':8,'GÖ':8,'SF':9,'GF':10,'SLK':11,'SĞA':7,'SLA':11,'MOS':8,'SĞO':7,'SLO':11};
+// SLA/SĞA (sol/sağ açık - kanat forvet) 2026-09-27-N: yıldız oyuncular çoğunlukla bu mevkiyle kayıtlı.
+// 2026-09-27-O: bütün eFootball mevkileri (MOS merkez orta saha, SĞO/SLO sağ/sol orta saha dahil).
+var SAHA_GECERLI_MEVKI = ['KL','SĞB','SLB','STP1','STP2','GÖ','DOS','MOS','OOS','SĞO','SLO','SĞK','SLK','SF','GF','SLA','SĞA'];
+function sahaAdAnahtar(ad){ return String(ad||'').trim().toLocaleLowerCase('tr'); }
+// Anahtarları sıralı JSON - Firebase nesneleri alfabetik sırayla döndürdüğü için düz
+// JSON.stringify "aynı kadro"yu farklı sanıp her seferinde yeniden yazardı.
+function sahaKanonik(v){
+  if(v === undefined || v === null) return 'null';
+  if(Array.isArray(v)) return '[' + v.map(sahaKanonik).join(',') + ']';
+  if(typeof v === 'object'){
+    return '{' + Object.keys(v).sort().filter(function(k){ return v[k] !== undefined && v[k] !== null && v[k] !== ''; })
+      .map(function(k){ return JSON.stringify(k) + ':' + sahaKanonik(v[k]); }).join(',') + '}';
+  }
+  return JSON.stringify(v);
+}
+function sahaDizi(v){ return Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.keys(v).map(function(k){ return v[k]; }) : []); }
+function sahaSquadTum(sq){ sq = sq || {}; return sahaDizi(sq.starting).concat(sahaDizi(sq.bench)).filter(function(p){ return p && p.name; }); }
+// Ligde kullanılan bütün isimler: kadrolar, arşivlenmiş gerçek kadrolar ve havuz.
+function sahaKullanilanAdlar(takimlar, havuz){
+  var k = {};
+  Object.keys(takimlar || {}).forEach(function(tid){
+    var t = takimlar[tid] || {};
+    sahaSquadTum(t.squad).concat(sahaSquadTum(t.squadGercek)).forEach(function(p){ k[sahaAdAnahtar(p.name)] = true; });
+  });
+  Object.keys(havuz || {}).forEach(function(id){ var o = havuz[id]; if(o && o.ad) k[sahaAdAnahtar(o.ad)] = true; });
+  return k;
+}
+// yerel (isteğe bağlı): aynı takım içinde ad ya da soyadı tekrar etmesin diye tutulan küme.
+function sahaYeniAdUret(kullanilan, tohum, yerel){
+  var h = 7, t = String(tohum || '');
+  for(var i=0;i<t.length;i++) h = (Math.imul(h, 31) + t.charCodeAt(i)) >>> 0;
+  var n1 = SAHA_AD_ON.length, n2 = SAHA_AD_SOY.length;
+  for(var d=0; d<n1*n2; d++){
+    h ^= h << 13; h >>>= 0; h ^= h >>> 17; h ^= h << 5; h >>>= 0;   // xorshift32
+    if(!h) h = 2463534242;
+    var on = SAHA_AD_ON[h % n1], soy = SAHA_AD_SOY[Math.floor(h / n1) % n2], ad = on + ' ' + soy;
+    if(yerel && d < 400 && (yerel['o:'+on] || yerel['s:'+soy])) continue;
+    if(!kullanilan[sahaAdAnahtar(ad)]){
+      kullanilan[sahaAdAnahtar(ad)] = true;
+      if(yerel){ yerel['o:'+on] = true; yerel['s:'+soy] = true; }
+      return ad;
+    }
+  }
+  var s = 1; while(kullanilan[sahaAdAnahtar('Oyuncu ' + s)]) s++;
+  kullanilan[sahaAdAnahtar('Oyuncu ' + s)] = true; return 'Oyuncu ' + s;
+}
+// Sahipsiz takım için 18 kişilik yer tutucu kadro (11 ilk + 7 yedek).
+function sahaSablonKadro(kullanilan, tohum){
+  var sq = { starting:[], bench:[] }, yerel = {};
+  for(var i=0;i<18;i++){
+    var p = { name: sahaYeniAdUret(kullanilan, tohum + ':' + i, yerel), number: String(SAHA_SABLON_NO[i]),
+              position: SAHA_SABLON_MEVKI[i], yerTutucu: true };
+    (i < 11 ? sq.starting : sq.bench).push(p);
+  }
+  return sq;
+}
+function sahaYerTutucuMu(sq){
+  var tum = sahaSquadTum(sq);
+  return tum.length >= 11 && tum.every(function(p){ return p.yerTutucu; });
+}
+function sahaMevkiGrup(m){
+  m = String(m||'').replace(/[0-9]/g,'');
+  if(m === 'KL') return 0;
+  if(m === 'STP' || m === 'SĞB' || m === 'SLB') return 1;
+  if(m === 'SF' || m === 'GF' || m === 'SLA' || m === 'SĞA') return 3;
+  return 2;
+}
+/* KART CEZASI VE SAKATLIK SONRAKİ MAÇA TAŞINIR (2026-10-10-A, onaylanan öneri 1). Lig maçında kırmızı kart gören oyuncu
+   bir sonraki lig maçında cezalı (1 maç), sakatlanan oyuncu 1-2 maç sakat. Kayıt: oyuncuHavuzu/{id}/ceza = {mac, tur, ts}.
+   Takımın her lig maçında, o maçta oynamayan cezalı/sakat oyuncunun kalan maç sayısı bir azalır. Cezalı/sakat oyuncu
+   ilk 11'deyse maç kadrosunda yerine aynı hattan en güçlü uygun yedek girer (kullanıcının kendi kadrosu değişmez);
+   Puan Tablosu kadrosunda Cezalı / Sakat olarak görünür. */
+window._sahaSariSinir = null;
+(function sariSinirDinle(){
+  try{
+    if(typeof fbHazir === 'undefined' || !fbHazir || !fbDb){ setTimeout(sariSinirDinle, 900); return; }
+    fbDb.ref('globalAdminSettings/sahaSariSinir').on('value', function(sn){ var v = sn.val(); window._sahaSariSinir = (v === null || v === undefined) ? null : Math.max(0, Math.min(10, Math.round(Number(v) || 0))); });
+  }catch(e){ setTimeout(sariSinirDinle, 1500); }
+})();
+function sahaSariSinir(){ return window._sahaSariSinir == null ? 4 : window._sahaSariSinir; }
+function sahaCezaBilgi(o){ var c = o && o.ceza; return (c && Number(c.mac) > 0) ? { mac:Number(c.mac), tur:(c.tur === 'sakat' || c.tur === 'sari') ? c.tur : 'kirmizi' } : null; }
+function sahaOyuncuUygun(id){ var o = id && magazaHavuz[id]; return !!o && !sahaCezaBilgi(o); }
+function dizil(){
+  players.forEach(p => {
+    if (p.dis) return;
+    p.obj.position.copy(p.home); p.vel.set(0,0,0); p.cd = 0.4; p.tcd = 0;
+  });
+}
+function kickoff(byTeam){
+  window._sahaDevreFaz = false;
+  golBekleme = false;   // santra: gol sonrası duraklama bitti (bkz. update/durma)
+  duranSonrasi = null; sonVurusTuru = '';
+  bekleyenKartlariGoster();
+  duran = null; avantaj = null; faulCd = 2; ofsaytAday = [];
+  /* (2026-10-18-A, kullanıcı: "ikinci devre başlarken maç kaleci vuruşuyla başlıyor"). KÖK SEBEP: devre düdüğü çaldığında top kalecinin
+     elindeyse (tutuş süresi bitmemiş) santra bu durumu temizlemiyordu: ikinci yarının ilk karesinde top yeniden kalecinin eline alınıyor,
+     oyun kalecinin atışı/vuruşuyla başlıyordu. Santrada kalecinin tutuşu, dalışı ve bekleyen duran top tamamen sıfırlanır. */
+  try{ gkEldeBirak(); players.forEach(function(p){ p.elde = 0; p._eldeT = 0; p.dalisT = 0; p.kayma = 0; }); _gkTutan = null; window._baraj = null; window._kaleciCik = [0, 0]; }catch(e){}
+  try{ if(typeof AGTOP !== 'undefined' && AGTOP){ AGTOP.sure = 0; AGTOP.v = null; } }catch(e){}
+  yonleriUygula(); dizil();
+  ball.position.set(0, R_BALL, 0); bVel.set(0,0,0);
+  /* SANTRACI (2026-10-18-A, kullanıcı: "ikinci devre başlarken maç kaleci vuruşuyla başlıyor; santra vuruşuyla başlamalı"). KÖK SEBEP: santrayı
+     yapacak iki oyuncu takım dizisinin SON İKİ elemanı sayılıyordu (dizide forvetlerin sonda olduğu varsayımı). Değişiklikten ya da kadro
+     düzeninden sonra dizinin sonunda kaleci/defans olabiliyordu: ikinci yarı santrasını kaleci yapıyor, oyun kalecinin vuruşuyla başlıyordu.
+     Artık santracılar dizilişten SONRA, kaleci hariç, hücum yönünde en önde duran iki oyuncudur. */
+  const t = (byTeam === 0 ? teamA : teamB).filter(function(p){ return sahada(p) && !p.gk; })
+    .sort(function(a, b){ return (b.obj.position.x * (b.dir || 1)) - (a.obj.position.x * (a.dir || 1)); });
+  const f1 = t[0], f2 = t[1];
+  if (f1) f1.obj.position.set(-f1.dir*1.6, 0, 0);
+  if (f2) f2.obj.position.set(-f2.dir*1.6, 0, 3);
+  ctrl = teamA.filter(p => !p.gk && sahada(p)).pop() || teamA[1];
+  sonDokunan = byTeam; sonDokunanOyuncu = null;
+  OYN.forEach(o => { o.c = 0; o.ch = false; });
+  kayit.length = 0;
+  /* SANTRA KURALI (2026-10-06-F, kullanıcı: "ilk yarı, ikinci yarı ve gol sonrası santra hakkı hangi takımdaysa o takımın
+     oyuncusu topa dokunmadan oyun başlamayacak"): santrada oyun, santra yapan takımın bir oyuncusu topa DOKUNANA kadar
+     başlamaz - saat işlemez, rakip ve diğer oyuncular yerlerinde bekler. Santra kullanıcının takımındaysa yalnızca
+     kullanıcının yönettiği oyuncu hareket eder; bilgisayarın takımındaysa santrayı yapacak oyuncu topa gelip oynar.
+     Güvenlik: kullanıcı 45 sn hiç dokunmazsa (telefon bırakıldı) santracı oyuncu topu kendisi oynar - oyun kilitlenmez. */
+  window._santra = (mod === 'antrenman') ? null : { takim:byTeam, atici:(f1 || null), sure:0, ipucu:false };
+  try{ window._canliOlay = { k:'santra', t:byTeam, p:'', ts:Date.now() }; }catch(_c){}   // (2026-10-18-J) santra: izleyicide gol ekranı kapanır, normal akış
+  if (byTeam === 0 && f1 && !f1.gk) ctrl = f1;
+  /* (2026-10-12-K, kullanıcı: "ikinci yarı başlarken pas butonuna basınca devre başlamıyor, yalnızca yön çubuğuyla başlıyor").
+  }
+  if (p.kayma <= 0){
+    p.kayma = 0; p.toparlan = p.kaymaVurdu ? 0.5 : 0.7;    // boşa giden kaymadan sonra kalkmak daha uzun sürer
+    p.obj.rotation.x = 0; p.vel.set(0,0,0);
+  }
+  return true;
+}
+/* YAPAY ZEKÂ KAYARAK MÜDAHALESİ (2026-11-10-A). Yalnızca bilgisayarın yönettiği takımda, topu kovalayan oyuncu: rakip topu koşarak sürüyorsa,
+   savunmacı topa doğru koşuyor ve top 1,5-2,9 m önündeyse ara sıra kayar. Arkadan ve kendi ceza sahasında kaymaz (kart/penaltı riski),
+   sarı kartı varsa çok daha seyrek dener. Oyuncu başına 8 sn, her faulden sonra faul bekleme süresi kadar ara. */
+function aiKaymaDene(p, s, dt){
+  try{
+    if (!s || p.gk || s.gk || p.kayma > 0 || p.toparlan > 0 || p.cd > 0 || (p._kayCd || 0) > 0 || insanTakimi(p.team) || duran || frozen > 0 || faulCd > 0 || avantaj) return;
+    if (_gkTutan || ball.position.y > 0.6 || !topuSuruyor(s) || mod === 'antrenman') return;
+    const sv = Math.hypot(s.vel.x, s.vel.z), pv = Math.hypot(p.vel.x, p.vel.z);
+    if (sv < 5 || pv < 4) return;
+    if (s.obj.position.x * -p.dir > HLX - 17.5 && Math.abs(s.obj.position.z) < 21) return;
+    const tx = ball.position.x + bVel.x * 0.25 - p.obj.position.x, tz = ball.position.z + bVel.z * 0.25 - p.obj.position.z, td = Math.hypot(tx, tz);
+    if (td < 1.5 || td > 2.9) return;
+    if ((tx * p.vel.x + tz * p.vel.z) / (td * pv) < 0.8) return;
+    const sy = yon(s);
+    if (((p.obj.position.x - s.obj.position.x) * sy.x + (p.obj.position.z - s.obj.position.z) * sy.z) < -0.4) return;
+    if (Math.random() > (p.sari > 0 ? 0.15 : 0.4) * Math.min(1.3, nit(p,'nKap',1)) * dt) return;
+    p._kayCd = 8;
+    _kaymaBaslat(p, new THREE.Vector3(tx / td, 0, tz / td));
+    try{ spk('kayma', { p:p }); }catch(e){}
+  }catch(e){ _sessiz(e, 'aiKaymaDene', 'saha_oynanis'); }
+}
+function mudahale(o){
+  if(window._sahaOdaKonuk){ odaNetEylem('mud'); return; }   // arkadaş maçı konuğu: eylem ağa gider (bkz. odaNetEylem)
+  try{ window._sonGirdiTs[(o||0)] = performance.now(); }catch(_g){}
+  o = o || 0;
+  const p = insanOyuncu(o), t = (o === 1) ? 1 : 0;
+  if (p && !p.gk && topKontrolde(p) && !duran){ beceri(o); return; }      // top bizde: Müdahale = Çalım (2026-10-12-A)
+  if (!p || OYN[o].mc > 0) return;
+  OYN[o].mc = 1.1;
+  const sahip = topSahibi();
+  if (!sahip) return;
+  // KALECİ TOPU ELİNDE TUTARKEN müdahale edilemez (Kural 12; 2026-10-06-K, kullanıcı: "top kalecideyken rakip saldırabiliyor").
+  if (_gkTutan && sahip === _gkTutan && sahip.team !== t){ olayMesaj('', 'Kaleci topu tutuyor', 700); return; }
+  /* UZAK MÜDAHALE (2026-10-18-D, kullanıcı: "ikinci cihazdaki kullanıcı topu çalıyor fakat birinci cihazdaki oyuncuda top sürekli kalıyor"). KÖK
+     SEBEPLER: (1) ikinci cihaz sahneyi ağ gecikmesi kadar (150-800 ms) geriden görür; kendi ekranında rakibin dibindeyken yöneten cihazda 1-2 m
+     geride kalıyor, 2,4 m sınırı yüzünden müdahale çoğu zaman hiç denenmiyordu; (2) müdahale tuttuğunda top sahibi yalnızca 0,5 sn topa dokunamıyor,
+     ikinci cihazın oyuncusu ise komutları gecikmeyle aldığı için o sürede topu götüremiyor - yöneten cihazdaki oyuncu topu hemen geri alıyordu.
+     ŞİMDİ ikinci cihazın müdahalesinde menzil ölçülen gecikme kadar genişler (en çok +1,4 m), kapılan top müdahale eden oyuncunun ayağına
+     verilir, eski sahibi 1 sn topa dokunamaz ve kontrol müdahale edene geçer. */
+  const _uzakM = (o === 1 && !!window._sahaOdaHost), _menzil = _uzakM ? 2.4 + Math.min(1.4, ((typeof ODA_AG !== 'undefined' && ODA_AG.rtt) || 250) / 1000 * 3.5) : 2.4;
+  if (sahip.team !== t && sahip.obj.position.distanceTo(p.obj.position) < _menzil){
+    // Başarı: kapma (bu oyuncu) - çalım (top sahibi). Başarısız müdahale çoğunlukla yalnızca
+    // boşa gider; FAUL ancak müdahale ARKADAN geldiyse (top sahibinin gidiş yönünün
+    // arkasından) sayılır - yan yana/önden kapmaya çalışmak faul değildir.
+    const _sans = Math.max(0.2, Math.min(0.9, 0.62 * nit(p,'nKap',1) / Math.max(0.6, nit(sahip,'nSur',1))));
+    const _sy = yon(sahip), _rel = p.obj.position.clone().sub(sahip.obj.position).setY(0);
+    const _arkadan = (_rel.x*_sy.x + _rel.z*_sy.z) < -0.5;
+    if (Math.random() < _sans){
+      const d = vurusYonu(p, o);
+      if (_uzakM){ bVel.set(d.x*2.5, 0, d.z*2.5); ball.position.set(p.obj.position.x + d.x*0.55, R_BALL, p.obj.position.z + d.z*0.55); ctrl2 = p; }   // top ayağa
+      else {
+        /* (2026-11-10-A) TOP IŞINLANMAZ: kapılan top eskiden müdahale edenin önüne bir karede konuyordu. Artık ayak topu çeker: top bulunduğu
+           yerden müdahale edenin önüne doğru yuvarlanır (çok uzaktaysa - 2,2 m'den fazla - eski davranış güvenlik için korunur). */
+        const _mx = p.obj.position.x + d.x*0.8 - ball.position.x, _mz = p.obj.position.z + d.z*0.8 - ball.position.z, _mu = Math.hypot(_mx, _mz);
+        if (_mu > 2.2 || ball.position.y > 0.6){ bVel.set(d.x*7, 0, d.z*7); ball.position.set(p.obj.position.x + d.x*0.8, R_BALL, p.obj.position.z + d.z*0.8); }
+        else if (_mu < 0.15) bVel.set(d.x*5, 0, d.z*5);
+        else { const _mv = Math.max(4, Math.min(9, _mu / 0.2)); bVel.set(_mx/_mu*_mv + d.x*1.5, 0, _mz/_mu*_mv + d.z*1.5); }
+      }
+      sonDokunan = t; sonDokunanOyuncu = p; sahip.tcd = _uzakM ? 1.0 : 0.5; topKilit = _uzakM ? 0.3 : 0.18; if (_uzakM){ sonVurusTuru = 'surus'; p._surusT = performance.now(); }
+      sesVurus(0.2); olayMesaj('', 'Top kapıldı', 800);
+      try{ spk('kapma', { p:p, s:sahip }); }catch(e){self.__ds&&self.__ds(22796,e)}
+    } else if (_arkadan && Math.random() < 0.6){
+      faul(sahip, p, true);                              // arkadan müdahale: sert faul
+    } else {
+      sahip.tcd = Math.max(sahip.tcd, 0); olayMesaj('', 'Müdahale boşa gitti', 700);
+    }
+  } else if (sahip.team === t && yakin(p, 2.0)){
+    if (o === 1) ctrl2 = sahip; else ctrl = sahip;   // kontrolü topun yanındakine ver
+  }
+}
+
+/* ---------- yapay zekâ ---------- */
+/* KALECİ (2026-10-02-I, kullanıcı: "kaleci duruşu stabil değil, pozisyonlarda topa doğru müdahale etmiyor").
+   KÖK SEBEPLER: (1) Hedef her adımda topun z'sinin bir katıydı ve hiç süzülmüyordu; kaleci 6 m/sn
+   sabit hızla gidip 0,35 m kala duruyordu - top kıpırdadıkça koş-dur titremesi. (2) Kaleci her
+   hareketinde VÜCUDUNU hareket yönüne çeviriyordu: yana kayarken topa yan/sırt dönüyordu.
+   (3) Kale çizgisinde (x sabit) sadece z'de kayıyordu; açıyı kapatmak için topla kale ortası
+   arasındaki çizgiye çıkmıyordu. (4) Şutu hiç ÖNGÖRMÜYORDU: yalnızca top 1,5 m yanına gelirse
+   tutuyordu; plonjon yalnızca penaltıda vardı. (5) Ceza sahasındaki sahipsiz topa hiç çıkmıyordu.
+   ŞİMDİ: Kaleci top ile kale ortası arasındaki çizgide, topun uzaklığına göre 1,2-3 m önde durur;
+   hedef yumuşatılır, yaklaşırken yavaşlar, gövdesi hep topa dönüktür (yana adım atar). Kaleye
+   gelen şutun kalecinin hizasındaki noktası hesaplanır; oraya hızlanır, yetişemeyecekse o tarafa
+   plonjon yapar (dalışta erişim artar). Ceza sahasında rakipten önce ulaşabileceği yavaş topa çıkar. */
+/* YENİ MOTOR YAPAY ZEKÂSI - 4. AŞAMA (2026-11-20-F): TOP YOLU ÖNGÖRÜSÜ.
+   ÖNCEDEN topu kovalayan oyuncu topun ŞU ANKİ yerine koşuyordu (top kaçarken arkasından gidiyor, pası kesemiyordu); pas alıcısı ve kaleci
+   topun yolunu DÜZ ÇİZGİ sayıyordu (yavaşlama, yerçekimi ve falso yok) - kavisli şutta kaleci yanlış yere uzanıyordu.
+   ŞİMDİ topun önümüzdeki 3,6 sn'lik yolu oyunun kendi top fiziğiyle (yeni motor: hava direnci, falso, sekme, yuvarlanma) her karede bir kez
+   hesaplanır; kovalayan ve pas alıcısı topa EN ERKEN yetişebileceği noktaya koşar, kaleci şutun kendi hizasından ve kale çizgisinden geçeceği
+   noktayı falso dahil öngörür. */
+var _tyol = { k: -1, n: 0, x: new Float32Array(37), y: new Float32Array(37), z: new Float32Array(37) };
+function topYolu(){
+  var k = window._sonUpdateTs || 0; if (_tyol.k === k) return _tyol; _tyol.k = k;
+  var x = ball.position.x, y = ball.position.y, z = ball.position.z, vx = bVel.x, vy = bVel.y, vz = bVel.z, sp = bSpin, hf = havaFizik(), h = 1/60;
+  _tyol.x[0] = x; _tyol.y[0] = y; _tyol.z[0] = z;
+  for (var i = 1; i <= 36 * 6; i++){
+    vy -= TOP_G * h; var va = Math.hypot(vx, vy, vz);
+    if (y > R_BALL + 0.03){ var kd = Math.max(0, 1 - HAVA_SURT * va * h); vx *= kd; vy *= kd; vz *= kd; }
+    var s2 = Math.hypot(vx, vz);
+    if (y > R_BALL + 0.06 && Math.abs(sp) > 0.02 && s2 > 0.5){ var mg = Math.min(1.5, s2 / 26), ox = vx; vx += (-vz / s2) * sp * h * 9 * mg; vz += (ox / s2) * sp * h * 9 * mg; sp *= Math.pow(0.5, h); }
+    x += vx * h; y += vy * h; z += vz * h;
+    if (y < R_BALL){ y = R_BALL; if (vy < -0.6){ vy = -vy * 0.5 * hf.sekme; vx *= hf.yatay; vz *= hf.yatay; } else vy = 0; }
+    if (y <= R_BALL + 0.03){ var hv = Math.hypot(vx, vz); if (hv > 0){ var yn = Math.max(0, hv - _yerYavas(hv, hf.surt) * h); vx *= yn / hv; vz *= yn / hv; } }
+    if (i % 6 === 0){ var j = i / 6; _tyol.x[j] = x; _tyol.y[j] = y; _tyol.z[j] = z; }
+  }
+  _tyol.n = 36; return _tyol;
+}
+// Oyuncunun topa en erken yetişebileceği nokta (top boyu ~1,6 m altındayken). Yetişemiyorsa topun 3,6 sn sonraki yeri.
+function topYetismeNoktasi(p, vmax){
+  var Y = topYolu(), px = p.obj.position.x, pz = p.obj.position.z, v = vmax || 8.2, pv = p.vel ? Math.hypot(p.vel.x, p.vel.z) : 0;
+  for (var j = 1; j <= Y.n; j++){
+    if (Y.y[j] > 1.6) continue;
+    var d = Math.max(0, Math.hypot(Y.x[j] - px, Y.z[j] - pz) - 0.8), t = 0.15 + d / v + (pv < 2 ? 0.25 : 0);
+    if (t <= j * 0.1) return new THREE.Vector3(Y.x[j], 0, Y.z[j]);
+  }
+  return new THREE.Vector3(Y.x[Y.n], 0, Y.z[Y.n]);
+}
+// Top x = hedefX düzleminden geçerken (z, y, t) - falso dahil; geçmezse null.
+function topXGecis(hedefX){
+  var Y = topYolu(), yon = Math.sign(hedefX - Y.x[0]) || 1;
+  for (var j = 1; j <= Y.n; j++){ if ((Y.x[j] - hedefX) * yon >= 0){ var a = (hedefX - Y.x[j-1]) / ((Y.x[j] - Y.x[j-1]) || 1e-6); return { z: Y.z[j-1] + (Y.z[j] - Y.z[j-1]) * a, y: Y.y[j-1] + (Y.y[j] - Y.y[j-1]) * a, t: (j - 1 + a) * 0.1 }; } }
+  return null;
+}
+function _gkSutTahmin(p){
+  try{
+    var kaleX = -p.dir*HLX, vx = bVel.x, vz = bVel.z;
+    if (vx * -p.dir < 4 || Math.hypot(vx, vz) < 9) return null;          // kaleye doğru hızlı top değil
+    if (sonDokunan === p.team && sonDokunanOyuncu && sonDokunanOyuncu !== p && sonVurusTuru !== 'sekme') return null;   // kendi takımı
+    var tKale = (kaleX - ball.position.x) / vx; if (tKale <= 0 || tKale > 2.2) return null;
+    var zKale = ball.position.z + vz * tKale;
+    var tGk = (p.obj.position.x - ball.position.x) / vx; if (tGk < 0) tGk = 0;
+    var zGk = ball.position.z + vz * tGk;
+    // (2026-11-20-F) Fizikle öngörü: yavaşlama ve falso dahil (bkz. TOP YOLU ÖNGÖRÜSÜ). Hesaplanamazsa düz çizgi.
+    try{ var gK = topXGecis(kaleX); if (gK){ zKale = gK.z; tKale = gK.t; } var gG = topXGecis(p.obj.position.x); if (gG){ zGk = gG.z; tGk = gG.t; } }catch(e){}
+    if (Math.abs(zKale) > GOAL_HW + 1.2) return null;                    // kaleyi tutmuyor
+    return { z: Math.max(-GOAL_HW - 0.6, Math.min(GOAL_HW + 0.6, zGk)), t: tGk, zKale: zKale };
+  }catch(e){ return null; }
+}
+function _gkHedef(p){
+  var kaleX = -p.dir*HLX, ic = p.dir, gp = p.obj.position;
+  // Penaltı / plonjon sürüyor: dalış noktası.
+  if (p.dalisT > 0) return new THREE.Vector3(p._dalisX != null ? p._dalisX : -p.dir*(HLX-2.2), 0, p.dalis);
+  p._dalisX = null;
+  // Kullanıcı kaleciyi öne çıkardı: topa (biraz önüne) koşar, kalesinden en çok 25 m uzaklaşır.
+  if (window._kaleciCik && window._kaleciCik[p.team] > 0 && !duran){
+    p._gkAlarm = true;
+    const hx = ball.position.x + bVel.x * 0.2, hz = ball.position.z + bVel.z * 0.2, kx = -p.dir * HLX;
+    const ax = Math.max(0, Math.min(25, (hx - kx) * p.dir));
+    return new THREE.Vector3(kx + ax * p.dir, 0, Math.max(-HWZ + 1, Math.min(HWZ - 1, hz)));
+  }
+  // 1) Kaleye gelen şut: hizadaki kesişme noktasına; yetişemeyecekse plonjon.
+  var t = duran ? null : _gkSutTahmin(p);
+  // TEPKİ SÜRESİ (2026-10-04-B, kullanıcı: "gol atma sorunu var"): kaleci şutu ANINDA görüyordu - her şut
+  // vurulduğu karede hesaplanıp kesişme noktasına koşuluyordu. Artık güce bağlı 0,12-0,36 sn gecikmeyle fark
+  // eder; bu sürede eski açı kapatma hedefinde kalır. Köşeye sert şut gerçekten gol olabilir.
+  if (t){
+    if (p._gkTepki == null) p._gkTepki = 0.12 + (1 - nit(p,'nKal',0.4)) * 0.2 + Math.random() * 0.06;
+    if (p._gkTepki > 0){ p._gkTepki -= STEP; if (p._gkTepki > 0) t = null; }
+  } else p._gkTepki = null;
+  p._gkAlarm = !!t;
+  if (t){
+    var mesafe = Math.abs(t.z - gp.z);
+    if (mesafe > 0.9 && t.t < 0.6 && !(p._dalisCd > 0)){
+      p.dalis = t.z; p._dalisTam = null; p._dalisX = gp.x; p.dalisT = 0.85; p._dalisSure = 0.85; p._dalisCd = 1.6;
+      // Topun kaleci hizasına geldiğindeki yüksekliği: yüksek topa HAVADA yana uzanır (gövde yerden kalkar).
+      var _yTop = ball.position.y + bVel.y * t.t - 0.5 * TOP_G * t.t * t.t;   // (2026-11-01-H) gerçek yerçekimi
+      p._dalisH = Math.max(0.05, Math.min(1.05, _yTop - 0.55));
+      p._dalisYon = (t.z - gp.z) * (-Math.sin(p.obj.rotation.y)) >= 0 ? 1 : -1;      // +1 = kalecinin solu
+      try{ if (p.obj.userData.hazirModel){ var _solZ = -Math.sin(p.obj.rotation.y);
+        modelTekSefer(p.obj.userData, (t.z - gp.z) * _solZ >= 0 ? 'plonjonSol' : 'plonjonSag', 1.6); } }catch(e){self.__ds&&self.__ds(22863,e)}
+      return new THREE.Vector3(gp.x, 0, t.z);
+    }
+    return new THREE.Vector3(gp.x, 0, t.z);
+  }
+  // 2) Ceza sahasında sahipsiz, yavaş top: rakipten önce ulaşabiliyorsa çık.
+  var bx = ball.position.x, bz = ball.position.z;
+  var cezaIci = (bx - kaleX) * ic > 0 && (bx - kaleX) * ic < 16.5 && Math.abs(bz) < 20.15;
+  if (!duran && cezaIci && Math.hypot(bVel.x, bVel.z) < 9 && ball.position.y < 1.6){
+    var dGk = Math.hypot(bx - gp.x, bz - gp.z), dRak = 1e9, dArk = 1e9;
+    players.forEach(function(q){ if (q.dis || q === p) return; var d = Math.hypot(bx - q.obj.position.x, bz - q.obj.position.z);
+      if (q.team === p.team) dArk = Math.min(dArk, d); else dRak = Math.min(dRak, d); });
+    if (dGk < 11 && dGk + 1.2 < dRak && dGk < dArk + 1.5) return new THREE.Vector3(bx, 0, bz);
+  }
+  // 2b) Kale ağzına inen yüksek top / orta: toptan önce varabiliyorsa çıkar (bkz. ORTAYA ÇIKIŞ).
+  if (!duran){ var _on = _gkOrtaNoktasi(p); if (_on){ p._gkAlarm = true; return new THREE.Vector3(_on.x, 0, _on.z); } }
+  // 3) Açı kapatma: top ile kale ortası arasındaki çizgi üzerinde, kaleden 1,2-3 m önde.
+  var ux = bx - kaleX, uz = bz, D = Math.hypot(ux, uz);
+  var hx, hz;
+  if (D < 0.5 || ux * ic <= 0.2){ hx = kaleX + ic*1.2; hz = Math.max(-GOAL_HW + 0.4, Math.min(GOAL_HW - 0.4, bz)); }
+  else {
+    ux /= D; uz /= D;
+    var derin = D > 40 ? 2.6 : (D > 20 ? 1.8 + (D - 20) * 0.04 : 1.2 + D * 0.03);   // uzakta biraz önde, yakında çizgiye yakın değil: açıyı daraltır
+    derin = Math.min(3.0, derin * (0.9 + nit(p,'nKal',0.4)*0.2));
+    hx = kaleX + ux * derin; hz = uz * derin;
+    var _kz = GOAL_HW - 0.3 + nit(p,'nKal',0.4)*0.6;                    // direklerin dışına taşmasın
+    hz = Math.max(-_kz, Math.min(_kz, hz));
+  }
+  // Yumuşatma: hedef kare kare zıplamaz (titreme kaynağı).
+  if (!p._gkT) p._gkT = new THREE.Vector3(hx, 0, hz);
+  var k = Math.min(1, STEP * 4.5);
+  p._gkT.x += (hx - p._gkT.x) * k; p._gkT.z += (hz - p._gkT.z) * k;
+  return p._gkT.clone();
+}
+/* BİREYSEL OYUNCU TALİMATLARI (2026-10-12-A, onaylanan öneri 5). Ayarlar > Maç > Oyuncu talimatları: dizilişteki her saha
+   oyuncusuna mevkisine göre talimat. AYAR.talimat[slot] (slot = dizilişteki sıra, 1-10). Yalnızca kullanıcının takımında
+   (A) ve topa sahip değilken konumlanmada geçerli; topu kovalayan ve destek oyuncusu yine topa gider. */
+var TALIMATLAR = {
+  1:[['', 'Dengeli'], ['bindir', 'Hücuma bindirsin'], ['geride', 'Geride kalsın']],
+  2:[['', 'Dengeli'], ['kutuya', 'Ceza sahasına girsin'], ['geride', 'Geride kalsın']],
+  3:[['', 'Dengeli'], ['derin', 'Derine insin'], ['arkaya', 'Savunma arkasına koşsun']]
+};
+function _oyuncuSlot(p){ try{ const l = players.filter(function(x){ return x.team === p.team && !x.gk; }); return l.indexOf(p) + 1; }catch(e){ return 0; } }
+function oyuncuTalimat(p){
+  try{ if (p.team !== 0 || mod === 'iki' || !AYAR.talimat) return ''; return AYAR.talimat[_oyuncuSlot(p)] || ''; }catch(e){ return ''; }
+}
+function talimatListeHtml(){
+  const diz = AYAR.diz || '4-4-2', sl = SAHA_SLOT[diz] || SAHA_SLOT['4-4-2'];
+  let adlar = [];
+  try{ const tid = benimKayit && benimKayit.takimId; if (tid && typeof gercekIlk11 === 'function') adlar = gercekIlk11(tid) || []; }catch(e){}
+  const T = AYAR.talimat || {};
+  let h = '';
+  [[1, 'Savunma'], [2, 'Orta saha'], [3, 'Hücum']].forEach(function(G){
+    const satir = [];
+    for (let i = 1; i < sl.length; i++){
+      if (sahaMevkiGrup(sl[i]) !== G[0]) continue;
+      const ad = adlar[i] ? String(adlar[i].ad || adlar[i].name || adlar[i]).trim() : '';
+      satir.push('<div class="tl-s"><div class="tl-ad"><b>' + esc(String(sl[i]).replace(/[0-9]/g, '')) + '</b> ' + esc(ad.split(/\s+/).pop() || ('Oyuncu ' + i)) + '</div><div class="tl-c">'
+        + TALIMATLAR[G[0]].map(function(t){ return '<button type="button" class="' + ((T[i] || '') === t[0] ? 'on' : '') + '" onclick="talimatSec(' + i + ',\'' + t[0] + '\')">' + t[1] + '</button>'; }).join('') + '</div></div>');
+    }
+    if (satir.length) h += '<div class="tl-g">' + G[1] + '</div>' + satir.join('');
+  });
+  return h;
+}
+function talimatSec(i, v){
+  AYAR.talimat = AYAR.talimat || {};
+  if (v) AYAR.talimat[i] = v; else delete AYAR.talimat[i];
+  ayarKaydet();
+  const k = document.getElementById('talimatListe'); if (k) k.innerHTML = talimatListeHtml();
+  try{ if (_shellSayfa === 'ayar') sayAyarCiz(); }catch(e){}
+}
+function talimatAc(){
+  sahaSoru({ baslik:' Oyuncu talimatları', govde:'<div style="font-size:12px;opacity:.7;text-align:center;margin-bottom:8px">Diziliş: ' + esc(AYAR.diz || '4-4-2') + ' · talimatlar o sıradaki oyuncuya uygulanır</div><div id="talimatListe">' + talimatListeHtml() + '</div>', evet:'Tamam', hayir:false });
+}
+// Takım dizilişinin derinlik ölçüsü (en geri ve en ileri saha oyuncusunun ev derinliği); oyuncu başına her karede hesaplanmasın diye kısa önbellek.
+var _blokOnbellek = [null, null];
+function _blokOlcu(t){
+  const c = _blokOnbellek[t], n = (typeof saat === 'number' ? saat : 0);
+  if (c && Math.abs(c.n - n) < 0.5) return c;
+  let dMin = 1e9, dMax = -1e9;
+  (t === 0 ? teamA : teamB).forEach(function(q){ if (q.gk || q.dis || !q.home) return; const d = q.home.x * q.dir; if (d < dMin) dMin = d; if (d > dMax) dMax = d; });
+  if (dMin > dMax){ dMin = -34; dMax = -5; }
+  return (_blokOnbellek[t] = { dMin:dMin, dMax:dMax, aralik:dMax - dMin, n:n });
+}
+/* DURAN TOPTA DURUŞ (2026-10-11-G, kullanıcı geri bildirimi: "duran top kullanımında oyuncu top ekseninde doğru durmuyor").
+   KÖK SEBEP: kullanıcı (ve yapay zekâ) duran topun başına her durumda topun boyuna arkasına (x ekseninde 1,1 m geri)
+   geliyordu; korner, kale vuruşu ya da kaleye çevrili serbest vuruşta vuruş yönüyle ilgisi olmayan bir yerde, rastgele bir
+   yöne bakarak duruyordu. Artık vuruş yönü hesaplanır (kullanıcı çubukla nişan alıyorsa o yön; yoksa korner: penaltı
+   noktası, penaltı ve kaleye yakın serbest vuruş: kale ortası, kale vuruşu ve diğerleri: ileri) ve oyuncu o yönün tam
+   arkasında durup topa/hedefe döner. Çubukla nişan değiştikçe topun çevresinde yer değiştirir. */
+/* DURAN TOP NİŞANI (2026-10-18-D, kullanıcı: "penaltı vuruşlarında yön çubuğu ile oyuncu sağa veya sola yönlendirilemez; kontrol penaltı atıcısındaysa
+   yön çubuğu ile sadece topun gideceği nokta belirlenir, kontrol kalecideyse kalecinin hangi yöne atlayacağı belirlenir - yön sağa verildiğinde kaleci
+   hemen atlamaz, şut çekildikten sonra refleksine bağlı olarak atlar. Aynı sistem korner ve serbest vuruş için de geçerli; bu durumlarda kamera
+   oyuncuya çok yakın, biraz daha uzakta olabilir"). KÖK SEBEP: penaltıda topun gideceği köşe her zaman RASTGELE seçiliyordu (çubuğun hiçbir etkisi
+   yoktu), çubuk yalnızca atıcıyı yan görünüm eksenine göre döndürüyordu - kamera atıcının arkasındayken bu, oyuncunun yana dönmesi olarak
+   görünüyordu. Kalecinin dalışı da kullanıcıdan bağımsız ve vuruşla AYNI anda başlıyordu; korner/serbest vuruşta çubuk topun gideceği yeri
+   değiştirmiyordu. ŞİMDİ: çubuk KAMERAYA göre okunur. Kaleye çekilen duran topta (penaltı, kaleye yakın serbest vuruş) çubuk kalede bir hedef seçer
+   (sağ-sol = köşe, yukarı = yükseklik) ve hedef kalede bir halkayla görünür; vuruş oraya gider (oyuncunun isabetine bağlı küçük sapma).
+   Kornerde / uzak serbest vuruşta çubuk orta noktasını kaydırır (sahada halka). Penaltıda kontrol kalecideyse kaleci çizgide kilitlidir, çubuk
+   yalnızca dalış yönünü seçer; dalış vuruştan SONRA kalecinin refleks süresi kadar gecikmeyle başlar (yapay zekâ kalecisinde de). */
+function _kamSag(){ var v = new THREE.Vector3(0, 0, 1); try{ camera.updateMatrixWorld(); v.setFromMatrixColumn(camera.matrixWorld, 0); }catch(e){} v.y = 0; if(v.lengthSq() < 1e-4) v.set(0, 0, 1); return v.normalize(); }
+function _kamIleri(){ var v = new THREE.Vector3(1, 0, 0); try{ camera.getWorldDirection(v); }catch(e){} v.y = 0; if(v.lengthSq() < 1e-4) v.set(1, 0, 0); return v.normalize(); }
+function _duranInsanO(p){ if(!p) return -1; if(p.team === 0) return p === ctrl ? 0 : -1; return (insanTakimi(1) && p === ctrl2) ? 1 : -1; }
+function _duranKaleyeMi(){ return !!(duran && duran.alici && (duran.tip === 'penalti' || (duran.tip === 'serbest' && !duran.dolayli && Math.hypot(duran.alici.dir * HLX - ball.position.x, ball.position.z) < 32))); }
+/* PENALTI NİŞANI %100 (2026-10-25-E, kullanıcı: "penaltıda kullanıcı topun hangi yöne gideceğini kale içi direkler dahil %100 seçebilmeli;
+   odak nereyi gösteriyorsa top tam olarak oraya gitmeli; kurtarırken de kaleci odağın gösterdiği yere tam atlamalı"). KÖK SEBEPLER:
+   (1) çubuk DAİRESEL: çaprazda her eksen en çok %71 - üst/alt köşeler seçilemiyordu; (2) yükseklik çubuğun yalnızca yukarı yarısından
+   okunuyordu (yere vuruş ve üst direk seçilemiyordu), yatay nişan direğin dışına taşıyordu; (3) vuruş hızı HAVA DİRENCİ hesaba
+   katılmadan hesaplanıyordu - top nişandan aşağı/kısa düşüyordu; (4) insan vuruşunda hâlâ küçük rastgele sapma vardı; (5) kaleci
+   yalnızca yan seçiyordu (yükseklik yok), dalış mesafesi çubuğun ne kadar itildiğine bağlıydı. ŞİMDİ: çubuk kareye açılır (köşeler
+   tam); odak iki direk arası x yerden üst direğe; top, oyunun kendi fiziğiyle (yerçekimi + hava direnci + sekme) simüle edilerek
+   bulunan hızla vurulur - kale çizgisinden TAM odak noktasından geçer; kaleci odak noktasına (yan + yükseklik) atlar. */
+function _cubukKare(x, y){   // dairesel çubuk -> kare: çapraz tam itişte iki eksen de 1 olur
+  var k = Math.max(Math.abs(x), Math.abs(y)); if(k < 1e-6) return { x:0, y:0 };
+  var f = Math.min(1, Math.hypot(x, y)) / k;
+  return { x:Math.max(-1, Math.min(1, x * f)), y:Math.max(-1, Math.min(1, y * f)) };
+}
+function _penOdak(sx, sy, zs){   // çubuk -> kale ağzında nokta (direkler ve üst direk dahil)
+  var q = _cubukKare(sx, sy);
+  return { z:zs * q.x * GOAL_HW, y:R_BALL + (q.y + 1) / 2 * (GOAL_H - R_BALL) };
+}
+function _topUcusSim(bas, v, hedefX){   // oyunun top fiziğiyle uçuş; top x = hedefX düzlemini geçtiği andaki konum
+  var x = bas.x, y = bas.y, z = bas.z, vx = v.x, vy = v.y, vz = v.z, hf = (typeof havaFizik === 'function') ? havaFizik() : { sekme:1, yatay:1, surt:1 };
+  var yon = Math.sign(hedefX - x) || 1, dt = STEP, t = 0;
+  for(var i = 0; i < 600; i++){
+    vy -= TOP_G * dt;
+    if(y > R_BALL + 0.03){ var va = Math.hypot(vx, vy, vz), kd = Math.max(0, 1 - HAVA_SURT * va * dt); vx *= kd; vy *= kd; vz *= kd; }
+    var px = x, py = y, pz = z;
+    x += vx * dt; y += vy * dt; z += vz * dt; t += dt;
+    if(y < R_BALL){ y = R_BALL; if(vy < -0.6){ vy = -vy * 0.5 * (hf.sekme || 1); vx *= (hf.yatay || 1); vz *= (hf.yatay || 1); } else vy = 0; }
+    if(y <= R_BALL + 0.03){ var hv = Math.hypot(vx, vz); if(hv > 0){ var yeni = Math.max(0, hv - _yerYavas(hv, hf.surt || 1) * dt); vx *= yeni / hv; vz *= yeni / hv; } }
+    if((x - hedefX) * yon >= 0){ var u = (hedefX - px) / ((x - px) || 1e-6); return { y:py + (y - py) * u, z:pz + (z - pz) * u, t:t }; }
+    if(Math.hypot(vx, vz) < 0.5) return null;
+  }
+  return null;
+}
+function topHedefHiz(bas, hedef, yatayHiz){   // hedef noktasından (x düzlemi) geçecek ilk hız
+  var dx = hedef.x - bas.x, dz = hedef.z - bas.z, L = Math.hypot(dx, dz) || 1, t = L / yatayHiz;
+  var v = { x:dx / L * yatayHiz, z:dz / L * yatayHiz, y:(hedef.y - bas.y + 0.5 * TOP_G * t * t) / t };
+  for(var it = 0; it < 10; it++){
+    var s = _topUcusSim(bas, v, hedef.x); if(!s) break;
+    var ey = hedef.y - s.y, ez = hedef.z - s.z;
+    if(Math.abs(ey) < 0.005 && Math.abs(ez) < 0.005) break;
+    v.y += ey / s.t; v.z += ez / s.t;
+  }
+  return v;
+}
+function duranHedefHesapla(p){
+  try{
+    var o = _duranInsanO(p); if(o < 0 || !duran || duran.tip === 'tac' || duran.tip === 'kale') return null;
+    var g = girdiYonu(o), sx = g.m > 0.15 ? g.x : 0, sy = g.m > 0.15 ? g.y : 0, sag = _kamSag();
+    /* (2026-10-18-E, kullanıcı: "penaltıda top kullanan oyuncunun belirlediği yöne gitmeli") KÖK SEBEP: hedef yalnızca VURUŞ ANINDAKİ
+       çubuktan okunuyordu. Kullanıcı yönü seçip parmağını çubuktan kaldırıp Şut'a basınca çubuk ortada kalıyor, vuruş kale ortasına
+       (ya da rastgele köşeye) gidiyordu. Artık son seçilen nişan bu duran top boyunca kilitli kalır. */
+    if(g.m > 0.15) duran._nisan = { o:o, x:sx, y:sy };
+    else if(duran._nisan && duran._nisan.o === o){ sx = duran._nisan.x; sy = duran._nisan.y; }
+    if(_duranKaleyeMi()){
+      var zs = Math.sign(sag.z) || 1;
+      if(duran.tip === 'penalti'){ var _po = _penOdak(sx, sy, zs); return { kale:true, z:_po.z, y:_po.y, pen:true }; }   // bkz. PENALTI NİŞANI %100
+      return { kale:true, z:zs * sx * (GOAL_HW * 1.02), y:0.25 + Math.max(0, sy) * (GOAL_H - 0.55) };
+    }
+    var nd = duranNisanYon(p, true), d0 = duran.tip === 'korner' ? Math.hypot(p.dir * (HLX - 11) - ball.position.x, ball.position.z) : 22;
+    var bx = ball.position.x + nd.x * d0, bz = ball.position.z + nd.z * d0, ile = _kamIleri();
+    bx += sag.x * sx * 11 + ile.x * sy * 9; bz += sag.z * sx * 11 + ile.z * sy * 9;
+    return { kale:false, x:Math.max(-HLX + 1, Math.min(HLX - 1, bx)), z:Math.max(-HWZ + 1, Math.min(HWZ - 1, bz)), sy:sy };
+  }catch(e){ return null; }
+}
+var _dhIsaret = null, _dhIsaret2 = null;
+function duranHedefIsaretAdim(){
+  try{
+    var p = duran && duran.alici, h = p ? duranHedefHesapla(p) : null;
+    /* (2026-10-18-E) Halka yalnızca nişanı alan kişinin ekranında: ağ oyununda konuğun nişanı host ekranında görünmez (rakibe yönü
+       göstermesin). Kullanıcının kalecisi dalış yönü seçtiyse kalede mavi bir halka görünür. */
+    var _yerel = function(q){ var o = _duranInsanO(q); return o === 0 || (o === 1 && !window._sahaOdaHost); };
+    if(h && !_yerel(p)) h = null;
+    try{
+      var _gkS = (duran && duran.tip === 'penalti' && duran.alici) ? (duran.alici.team === 0 ? teamB : teamA).find(function(q){ return q.gk && !q.dis; }) : null;
+      var _gkY = _gkS && _yerel(_gkS) && _gkS._penSecim != null;
+      if(_gkY && !_dhIsaret2){ _dhIsaret2 = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.5, 28), new THREE.MeshBasicMaterial({ color:0x4ab8ff, transparent:true, opacity:0.95, side:THREE.DoubleSide, depthWrite:false, depthTest:false })); _dhIsaret2.renderOrder = 9; scene.add(_dhIsaret2); }
+      if(_dhIsaret2){ _dhIsaret2.visible = !!_gkY;
+        if(_gkY){ var _ph = _gkS._penHedef || { z:_gkS._penSecim * GOAL_HW, y:1.0 }; _dhIsaret2.position.set(duran.alici.dir * (HLX + 0.05), _ph.y, _ph.z); _dhIsaret2.rotation.set(0, Math.PI / 2, 0); } }
+    }catch(_g){}
+    if(!_dhIsaret){ if(!h) return;
+      _dhIsaret = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.46, 28), new THREE.MeshBasicMaterial({ color:0xffd84a, transparent:true, opacity:0.95, side:THREE.DoubleSide, depthWrite:false, depthTest:false }));
+      _dhIsaret.renderOrder = 9; scene.add(_dhIsaret); }
+    if(!h){ _dhIsaret.visible = false; return; }
+    _dhIsaret.visible = true;
+    if(h.kale){ _dhIsaret.position.set(p.dir * (HLX + 0.05), h.y, h.z); _dhIsaret.rotation.set(0, Math.PI / 2, 0); _dhIsaret.scale.setScalar(1); }
+    else { _dhIsaret.position.set(h.x, 0.05, h.z); _dhIsaret.rotation.set(-Math.PI / 2, 0, 0); _dhIsaret.scale.setScalar(2.2); }
+  }catch(e){}
+}
+function penKaleciSecim(gk, gi){   // kullanıcının kalecisi: çubuk dalış NOKTASINI seçer (yan + yükseklik, direkler dahil; vuruştan önce)
+  try{ if(gi && gi.m > 0.3){ var zs = Math.sign(_kamSag().z) || 1, o = _penOdak(gi.x, gi.y, zs);
+    gk._penHedef = o; gk._penSecim = Math.max(-1, Math.min(1, o.z / GOAL_HW)); } }catch(e){}
+}
+function duranNisanYon(p, cubuksuz){
+  const V = THREE.Vector3;
+  try{
+    const insan = (p === ctrl) ? 0 : ((mod === 'iki' && p === ctrl2) ? 1 : -1);
+    if (insan >= 0 && !cubuksuz){ const _h = duranHedefHesapla(p);   // (2026-10-18-D) çubuk kameraya göre hedef seçer; oyuncu hedefe döner
+      if (_h){ const _tx = _h.kale ? p.dir * HLX : _h.x, _tz = _h.z, _v = new V(_tx - ball.position.x, 0, _tz - ball.position.z); if (_v.lengthSq() > 0.01) return _v.normalize(); } }
+    const t = duran ? duran.tip : '', bx = ball.position.x, bz = ball.position.z, gx = p.dir * HLX;
+    let hx, hz;
+    if (t === 'korner'){ hx = p.dir * (HLX - 11); hz = 0; }
+    else if (t === 'penalti' || (t === 'serbest' && Math.hypot(gx - bx, bz) < 32)){ hx = gx; hz = 0; }
+    else if (t === 'kale'){ hx = bx + p.dir * 30; hz = bz * 0.3; }
+    else { hx = bx + p.dir * 20; hz = bz * 0.6; }
+    const v = new V(hx - bx, 0, hz - bz); return v.lengthSq() > 0.01 ? v.normalize() : new V(p.dir, 0, 0);
+  }catch(e){ return new V(p.dir || 1, 0, 0); }
+}
+function aiHedef(p, kovalayan){
+  if (p._hrkHedef && HRK.aktif) return p._hrkHedef.clone();   // alıştırmada arkadaşlar yerinde bekler
+  if (p._vkHedef && window._verkac && window._verkac.pasor === p && !duran) return p._vkHedef.clone();   // (2026-11-21-A) ver-kaç koşusu
+  if (duran && duran.duvar && duran.duvar.indexOf(p) >= 0 && p.duvarHedef) return p.duvarHedef.clone();
+  if (p.gk && !(duran && p === duran.alici)) return _gkHedef(p);
+  if (duran){
+    if (p === duran.alici){
+      if (duran.tip === 'tac'){
+        const s = Math.sign(ball.position.z) || 1;
+        return new THREE.Vector3(ball.position.x, 0, s*(HWZ + 1.0));
+      }
+      // (2026-10-11-G) Top ekseninde: vuruş yönünün tam arkasında, 0,75 m geride (bkz. duranNisanYon).
+      /* (2026-10-11-H, kullanıcı: "duran toplarda yön çubuğu ile oyuncu topun etrafından uzaklaştırılabiliyor; topa vuracak
+         oyuncu ilgili alanı terk edemez"): duruş noktası çubuktan BAĞIMSIZ, vuruşun varsayılan yönüne göre bir kez
+         belirlenir; çubuk yalnızca nişan alır (oyuncu yerinde döner). Oyuncu topun başına varınca orada kilitlenir. */
+      if (!duran._durus || duran._durusP !== p){ const _ny0 = duranNisanYon(p, true); duran._durus = { x:ball.position.x - _ny0.x * 0.75, z:ball.position.z - _ny0.z * 0.75 }; duran._durusP = p; }
+      p._duranNisan = duranNisanYon(p);
+      return new THREE.Vector3(duran._durus.x, 0, duran._durus.z);
+    }
+    if (duran.tip === 'korner' && duran._kRol && duran._kRol.has(p)) return duran._kRol.get(p).clone();
+    const t = p.home.clone();
+    t.x += (ball.position.x - t.x) * 0.4;
+    t.z += (ball.position.z - t.z) * 0.3;
+    const off = t.clone().sub(ball.position).setY(0);
+    if (off.lengthSq() < 0.04) off.set(-p.dir, 0, 0);
+    const min = (p.team === duran.takim) ? 4.5 : 9.15;
+    if (off.length() < min) t.copy(ball.position).add(off.normalize().multiplyScalar(min));
+    t.y = 0;
+    t.x = Math.max(-HLX+2, Math.min(HLX-2, t.x));
+    t.z = Math.max(-HWZ+2, Math.min(HWZ-2, t.z));
+    return t;
+  }
+  // KULLANICI BİLDİRDİ: "top sürme ve hücum yapabilmeli" - kök sebep: topu tutan
+  // oyuncunun hareket hedefi HER ZAMAN "topun bulunduğu yer" idi. Top zaten oyuncunun
+  // ayağının altında taşındığı (bkz. topKontrol sürüş mekaniği) için bu hedef pratikte
+  // oyuncunun KENDİ konumuna eşitti - ileri gitmesi için hiçbir itici güç yoktu; YZ topu
+  // kapınca olduğu yerde kalıp hemen pas/şut kararına geçiyordu. Artık top GERÇEKTEN bu
+  // oyuncunun ayağındaysa (kovalayıp yakaladıysa) hedef kaleye doğru boş alan olur -
+  // oyuncu topu sürerek ilerler; henüz topa ulaşmadıysa (sadece en yakın kovalayan
+  // sayıldıysa) eskisi gibi topun kendisine koşar.
+  /* KALECİ OYUNU KURARKEN (2026-10-06-K, kullanıcı: "kaleci oyunu kurmadan topa müdahale edilemez"): rakip kaleci topu
+     elinde tutarken yapay zekâ oyuncuları ona koşmaz/baskı yapmaz; yerleşim düzenine çekilir ve kaleciden en az 16 m
+     uzakta durur. Kaleci topu atınca (ya da vurunca) normal oyuna dönülür. */
+  if (_gkTutan && _gkTutan.elde > 0 && _gkTutan.team !== p.team && !p.gk){
+    const tg = p.home.clone(); tg.x -= p.dir * 4; tg.z += (ball.position.z - tg.z) * 0.2;
+    const kp = _gkTutan.obj.position, dx = tg.x - kp.x, dz = tg.z - kp.z, dd = Math.hypot(dx, dz);
+    if (dd < 16){ const k = 16 / Math.max(0.1, dd); tg.x = kp.x + dx * k; tg.z = kp.z + dz * k; }
+    tg.x = Math.max(-HLX+3, Math.min(HLX-3, tg.x)); tg.z = Math.max(-HWZ+3, Math.min(HWZ-3, tg.z)); tg.y = 0;
+    return tg;
+  }
+  // PAS ALICISI: havadaki topun düşeceği noktaya, yerdeki topun önüne (topla buluşacağı yere) koşar.
+  const _pa = window._pasAlici;
+  if (_pa && _pa.p === p && !p.gk && sonDokunanOyuncu === _pa.pasor){
+    if (ball.position.y > 0.7 && _pa.hedef){ const _in = _topInisNoktasi(); return _in || _pa.hedef.clone(); }
+    const _bh = Math.hypot(bVel.x, bVel.z), _dd = p.obj.position.distanceTo(ball.position);
+    if (_bh > 2) return topYetismeNoktasi(p, 8.0);                         // (2026-11-20-F) topla buluşacağı nokta (top yolu öngörüsü)
+    const _tt = Math.min(1.2, _dd / Math.max(4, _bh + 6));
+    return new THREE.Vector3(ball.position.x + bVel.x*_tt, 0, ball.position.z + bVel.z*_tt);
+  }
+  if (p === kovalayan){
+    const dSahip = p.obj.position.distanceTo(ball.position);
+    // KÖK SEBEP (2026-10-04-C, "rakip hücumu eksik"): "topu sürüyor" sayılmak için 1,7 m yetiyordu, ama top ancak
+    // 1,45 m içinde ayağa alınıyor. 1,45-1,7 m arasındaki oyuncu kaleye koşup toptan uzaklaşıyor, sonra topa geri
+    // dönüyordu - top ortada dururken oyuncu etrafında gidip geliyordu. Artık yalnızca topu GERÇEKTEN süren
+    // (son dokunuşu sürüş olan) oyuncu ileri gider; diğeri topa koşar.
+    if (dSahip < 1.6 && !p.gk && sonDokunanOyuncu === p && sonVurusTuru === 'surus'){
+      const hedefX = Math.max(-HLX+4, Math.min(HLX-4, p.obj.position.x + p.dir*14));
+      let zSap = ((Math.abs(p.no||0) % 5) - 2) * 3.2;     // her surusun ayni cizgide olmamasi icin
+      // Çalım: önündeki en yakın rakipten UZAK tarafa kıvrıl (rakibin yanından geç).
+      let _ry = null, _rd = 4.5;
+      (p.team === 0 ? teamB : teamA).forEach(function(r){ if (r.dis) return;
+        const rx = r.obj.position.x - p.obj.position.x, rz = r.obj.position.z - p.obj.position.z, d = Math.hypot(rx, rz);
+        if (d < _rd && rx * p.dir > -0.5){ _rd = d; _ry = rz; } });
+      if (_ry !== null){ const yan = _ry > 0 ? -1 : 1; zSap = yan * (7 - _rd); }
+      const hedefZ = Math.max(-HWZ+4, Math.min(HWZ-4, ball.position.z + zSap));
+      return new THREE.Vector3(hedefX, 0, hedefZ);
+    }
+    /* (2026-12-10-A) RAKİP TOPU SÜRÜYORSA: topun şu anki yerine değil, sürücünün gideceği yere koşar; sürücünün arkasında
+       kaldıysa kale tarafına (önüne) geçecek şekilde açı alır - arkadan kovalayıp hiç yetişememe biter (bkz. YOL KESME). */
+    { const _s = window._sahipAn;
+      if (_s && _s.team !== p.team && topuSuruyor(_s) && !p.gk){
+        const sv = _s.vel || { x:0, z:0 }, tl = Math.min(0.8, dSahip / 9);
+        let hx = ball.position.x + sv.x * tl, hz = ball.position.z + sv.z * tl;
+        const gx = -p.dir * HLX, yk = Math.sign(gx - _s.obj.position.x) || 1;
+        if ((p.obj.position.x - _s.obj.position.x) * yk < 0.5 && dSahip > 1.8){
+          let ux = gx - hx, uz = -hz * 0.4; const ul = Math.hypot(ux, uz) || 1; hx += ux / ul * 1.4; hz += uz / ul * 1.4; }
+        return new THREE.Vector3(Math.max(-HLX + 1, Math.min(HLX - 1, hx)), 0, Math.max(-HWZ + 1, Math.min(HWZ - 1, hz)));
+      } }
+    // (2026-11-20-F) Kaçan/gelen topun şu anki yerine değil, ona EN ERKEN yetişebileceği noktaya koşar.
+    if (Math.hypot(bVel.x, bVel.z) > 2 && !(dSahip < 1.6 && sonDokunanOyuncu === p)) return topYetismeNoktasi(p, 8.6);
+    return ball.position.clone().setY(0);
+  }
+  const tk = p.team === 0 ? TAKTIK.a : TAKTIK.b;
+  { const _ei = (_engelOyuncu[p.team] || []).indexOf(p); if (_ei >= 0 && window._sahipAn) return engelHedef(p, window._sahipAn, _ei); }
+  if (p === _destekOyuncu[p.team]){
+    // Destek baskısı: topun 3.5 m kale tarafında, pas/şut açısını kapatır.
+    const kale = new THREE.Vector3(-p.dir*HLX, 0, 0);
+    const yonK = kale.sub(ball.position).setY(0);
+    if (yonK.lengthSq() > 0.01) yonK.normalize();
+    return ball.position.clone().setY(0).addScaledVector(yonK, 3.5);
+  }
+  /* MEVKİ DİSİPLİNİ - TAKIM BLOĞU (2026-10-11-G, kullanıcı geri bildirimi: "oyuncular sahadaki mevkilerine göre hareket
+     etmiyor"). KÖK SEBEP: her oyuncunun hedefi kendi evinden topa doğru %45 (boyda) / %32 (ende) çekiliyordu. Topa yakın
+     oyuncular topa yığılıyor, bek ile kanat aynı koridora giriyor, savunma hattı dağılıyor, diziliş görünmüyordu.
+     ŞİMDİ takım tek bir blok olarak hareket eder: dizilişteki derinlik (savunma / orta saha / hücum hattı) korunur, blok topun
+     ilerleyişine göre öne-arkaya kayar ve faza göre sıkışır (savunmada ~24 m, hücumda ~34 m). Aynı hattaki oyuncular aynı
+     derinlikte durur (düz savunma çizgisi). Enine: herkes kendi koridorunda kalır; savunmada top tarafına kayıp daralır,
+     hücumda genişler (kanatlar çizgiye açılır). Topa yalnızca kovalayan + destek oyuncusu gider (bkz. destekSec). */
+  const B = _blokOlcu(p.team), d0 = p.home.x * p.dir, bx = ball.position.x * p.dir;
+  const fazBiz = window._fazTakim === p.team, fazOnlar = (window._fazTakim === 0 || window._fazTakim === 1) && !fazBiz;
+  let arka, on;
+  if (fazBiz){ arka = Math.max(-38, Math.min(4, bx - 28)); on = Math.max(arka + 22, Math.min(arka + 30, bx + 14)); }
+  else if (fazOnlar){ arka = Math.max(-41, Math.min(-2, bx - 17)); on = arka + 24; }
+  else { arka = Math.max(-40, Math.min(4, bx - 21)); on = arka + 28; }
+  const oran = B.aralik > 0.5 ? (d0 - B.dMin) / B.aralik : 0.5;
+  const derin = arka + oran * (on - arka) + tk.ileri * 0.5;                 // takım ağırlığı bloğu yarım ölçüde iter
+  const gen = fazBiz ? 1.12 : (fazOnlar ? 0.72 : 0.9), kay = fazBiz ? 0.18 : (fazOnlar ? 0.42 : 0.3);
+  const t = new THREE.Vector3(derin * p.dir, 0, p.home.z * gen + ball.position.z * kay);
+  /* (2026-11-03-B) KİŞİSEL PAY: aynı hattaki oyuncular cetvelle çizilmiş gibi TAM aynı derinlikte duruyordu (savunma hattı sapması
+     ölçümde ≤1 m, orta saha ikilileri aynı noktayı hedefliyordu). Her oyuncuya forma numarasından sabit, küçük bir boy/en payı (±0,6 m /
+     ±0,8 m) eklenir; hat yine düzdür ama robotik değil. */
+  { const _no = Math.abs(p.no || 0); t.x += (((_no * 37) % 7) - 3) * 0.2 * p.dir; t.z += (((_no * 53) % 5) - 2) * 0.4; }
+  // Hücumda kanat oyuncuları (evi çizgiye yakın) çizgiye açılır; orta sahada top tarafındaki oyuncu kısa pas için yaklaşır.
+  if (fazBiz && Math.abs(p.home.z) > 18) t.z = Math.sign(p.home.z) * Math.max(Math.abs(t.z), HWZ - 5);
+  if (fazBiz && oran > 0.3 && oran < 0.8 && Math.sign(p.home.z || 1) === Math.sign(ball.position.z || 1)) t.x += p.dir * 3;
+  // Bireysel talimat (bkz. TALIMATLAR)
+  const _tl = oyuncuTalimat(p);
+  if (_tl === 'bindir' && fazBiz){ t.x += p.dir * 14; t.z = (Math.sign(p.home.z) || 1) * Math.max(Math.abs(t.z), HWZ - 3); }
+  else if (_tl === 'geride'){ t.x -= p.dir * (fazBiz ? 8 : 2); }
+  else if (_tl === 'kutuya' && fazBiz && bx > 12){ t.x = p.dir * (HLX - 12); t.z *= 0.4; }
+  else if (_tl === 'derin' && fazBiz){ t.x -= p.dir * 10; t.z *= 0.75; }
+  else if (_tl === 'arkaya' && fazBiz){ t.x += p.dir * 9; }
+  /* TAKIM YAPAY ZEKÂSI - KOŞU, PAS AÇISI, KALE TARAFI MARKAJ (2026-11-03-B, kullanıcı: "oyuncular robotik hareketlerden çıkarılıp gerçeği
+     yansıtmalı"; adım 4: yapay zekâ). ÖLÇÜM (yapay zekâ x yapay zekâ, 2×150 sn): top bizdeyken rakibin son savunma çizgisine 6 m'den yakın
+     hücumcu örneklerin yalnızca %0-2'sinde vardı ve bunların %0-14'ü ileri koşuyordu - hücumcu hedefi topun en fazla 14 m önüne ve son
+     savunmacının hizasına kesiliyordu, savunma arkasına koşu HİÇ yoktu (maçta 0 ofsayt). Paslar ayağa ya da yürüyen oyuncunun önüne
+     gidiyordu. Topsuz oyuncu pas yolu kapalıyken de bloktaki yerinde bekliyordu; savunmacı ise bölgesine giren forvetin kale tarafına geçmiyor,
+     yalnızca çizgide kayıyordu. ŞİMDİ:
+       · Forvetler (dizilişte en öndekiler) hücumda son savunmacının omzunda, çizginin 1 m gerisinde bekler (savunmayı geriye iter).
+       · Koşu: top ayakta bir arkadaştayken, çizgiye 14 m'den yakın, oyunda konumu ileri olan oyuncu aralıklarla (0,4 sn'de bir karar) çizgi
+         onu henüz geçmemişken savunma arkasına 1,8-2,6 sn depar atar; koşu boyunca ofsayt sınırı uygulanmaz. Pas o anda gelmezse geri döner
+         (ofsayt konumundan çıkar), 3,5 sn sonra yeniden dener. Pasör koşucuyu görür (bkz. aiVurus 'kosu' pası).
+       · Pas açısı: topa 6-30 m uzaktaki topsuz arkadaşın pasörden kendisine çizgisi rakipçe kapalıysa, 0,5 sn'de bir değerlendirilen en yakın
+         açık yana (±3,5 / ±6 m) kayar.
+       · Kale tarafı markaj: savunmadayken savunma hattındaki oyuncu, bölgesinin 7 m yakınındaki (top sahibi olmayan) rakip hücumcunun 1,6 m
+         kale tarafına çekilir (hedefin %60'ı), kendi kalemize 35 m'den yakın bölgede. */
+  const _rkp = (p.team === 0 ? teamB : teamA).filter(sahada);
+  const _rx = _rkp.map(q => q.obj.position.x * p.dir).sort((a,b) => b - a);
+  const cizgi = Math.max(_rx.length > 1 ? _rx[1] : HLX, 0);
+  const _sh = window._sahipAn, _px = p.obj.position.x * p.dir;
+  let _kosuyor = false;
+  if (fazBiz && _sh && _sh.team === p.team && _sh !== p && !_sh.gk && !duran){
+    if (oran > 0.78) t.x = Math.max(t.x * p.dir, Math.min(cizgi - 1, bx + 32, HLX - 8)) * p.dir;
+    if ((p._kosuBit || 0) > saat){ _kosuyor = true; }
+    else if (oran > 0.5 && saat > (p._kosuBek || 0) && saat - (p._kosuKarar || 0) > 0.4){
+      p._kosuKarar = saat;
+      const _shx = _sh.obj.position.x * p.dir, _shd = Math.hypot(_sh.obj.position.x - p.obj.position.x, _sh.obj.position.z - p.obj.position.z);
+      if (_px > cizgi - 14 && _px <= cizgi + (Math.random() < 0.12 ? 0.9 : 0.2) && _px > -6 && _shx < _px + 2 && _shd > 7 && _shd < 42 && cizgi < HLX - 14 &&
+          !_rkp.some(q => q.obj.position.distanceTo(_sh.obj.position) < 2) && Math.random() < 0.35){
+        p._kosuBit = saat + 1.8 + Math.random() * 0.8; p._kosuBek = p._kosuBit + 3.5;
+        p._kosuZ = Math.max(-HWZ + 6, Math.min(HWZ - 6, p.obj.position.z * 0.8 + (Math.random() - 0.5) * 6));
+        _kosuyor = true;
+      }
+    }
+    if (_kosuyor){ t.x = Math.min(cizgi + 14, HLX - 6) * p.dir; t.z = p._kosuZ; }
+    else {
+      const _sd = Math.hypot(_sh.obj.position.x - t.x, _sh.obj.position.z - t.z);
+      if (_sd > 6 && _sd < 30){
+        if (!p._acik || saat - p._acik.t > 0.5){
+          const _kapali = function(zz){ const vx = t.x - _sh.obj.position.x, vz = zz - _sh.obj.position.z, d = Math.hypot(vx, vz);
+            return _rkp.some(function(r){ const rx = r.obj.position.x - _sh.obj.position.x, rz = r.obj.position.z - _sh.obj.position.z, u = (rx * vx + rz * vz) / (d * d);
+              return (u > 0.08 && u < 0.95 && Math.abs(rx * vz - rz * vx) / d < 0.9 + u * d * 0.11) || Math.hypot(r.obj.position.x - t.x, r.obj.position.z - zz) < 2.2; }); };
+          let dz = 0;
+          if (_kapali(t.z)){ const yon = Math.sign(t.z - _sh.obj.position.z) || 1;
+            for (const c of [3.5 * yon, -3.5 * yon, 6 * yon, -6 * yon]){ const zz = t.z + c; if (Math.abs(zz) < HWZ - 2 && !_kapali(zz)){ dz = c; break; } } }
+          p._acik = { t:saat, dz:dz };
+        }
+        t.z += p._acik.dz;
+      }
+    }
+  } else { p._kosuBit = 0; }
+  if (fazOnlar && oran < 0.3 && !duran){
+    const _kx = -p.dir * HLX; let _m = null, _md = 7;
+    _rkp.forEach(function(r){ if (r.gk || r === _sh) return; const dd = Math.hypot(r.obj.position.x - t.x, r.obj.position.z - t.z);
+      if (dd < _md && Math.abs(r.obj.position.x - _kx) < 35){ _md = dd; _m = r; } });
+    if (_m){ const gx = _kx - _m.obj.position.x, gz = -_m.obj.position.z * 0.5, gl = Math.hypot(gx, gz) || 1;
+      const mx = _m.obj.position.x + gx / gl * 1.6, mz = _m.obj.position.z + gz / gl * 1.6;
+      t.x += (mx - t.x) * 0.6; t.z += (mz - t.z) * 0.6; }
+  }
+  // ofsayta düşmemek için son savunmacıyı geçme (koşu sırasında değil: koşu pas anında çizgide başlar)
+  if (!_kosuyor && p.obj.position.x * p.dir > 0){
+    if (t.x * p.dir > cizgi - 0.3 && cizgi < HLX) t.x = (cizgi - 0.3) * p.dir;
+  }
+  t.x = Math.max(-HLX+4, Math.min(HLX-4, t.x));
+  t.z = Math.max(-HWZ+3, Math.min(HWZ-3, t.z));
+  return t;
+}
+// Bilgisayar oyuncusunun şut animasyonu: insan şutuyla aynı ayak seçimi (topun hangi yanda olduğu).
+// KÖK SEBEP (2026-10-04-B, kullanıcı: "maç biraz ağır hareket ediyor"): bu blok aiVurus'un EN BAŞINDAYDI ve
+// aiVurus her karede HER yapay zekâ oyuncusu için çağrılıyor - top 1,2 m'nin altındayken (neredeyse her an) 20
+// oyuncunun şut klibi her karede baştan başlatılıyordu (2 sn'de ~2500 kez). Koşu klipleri 0,15 ağırlığa
+// bastırıldığı için oyuncular şut pozunun ilk karesinde kayıyordu - hem ağır/donuk görünüm hem boşa işlemci.
+// Artık klip yalnızca GERÇEKTEN vuruş yapıldığında bir kez oynar.
+function _aiVurusAnim(p){
+  try{
+    if(p && p.obj && p.obj.userData.hazirModel && ball.position.y <= 1.2){
+      var _yx = (ball.position.x - p.obj.position.x)*Math.cos(p.obj.rotation.y)
+              - (ball.position.z - p.obj.position.z)*Math.sin(p.obj.rotation.y);
+      modelTekSefer(p.obj.userData, _yx >= 0 ? 'sutSag' : 'sutSol', 1.5);
+    }
+  }catch(e){_sessiz(e,'aiVurus:4082','saha_oynanis');}
+}
+/* PAS ALICISI - HAVADAKİ TOPUN İNİŞ NOKTASI (kullanıcı: "top hangi oyuncuya gönderildiyse o oyuncu gelen pası karşılamalı").
+   KÖK SEBEP: alıcı, havadayken pas anındaki SABİT hedef noktasına koşuyordu. Pas sapıp (beceriye bağlı açısal sapma) başka
+   yere düşünce alıcı boş yerde bekliyor, top ise kimsenin olmadığı yere iniyordu. ŞİMDİ topun mevcut hızıyla, top fiziğiyle
+   aynı adımlarla (yerçekimi + hava direnci) yere ilk değdiği nokta hesaplanır ve alıcı oraya koşar. */
+function _topInisNoktasi(){
+  let x = ball.position.x, y = ball.position.y, z = ball.position.z;
+  let vx = bVel.x, vy = bVel.y, vz = bVel.z;
+  const h = 1 / 60;
+  for (let i = 0; i < 240; i++){
+    vy -= TOP_G * h;
+    if (y > R_BALL + 0.03){ const va = Math.hypot(vx, vy, vz), kd = Math.max(0, 1 - HAVA_SURT * va * h); vx *= kd; vy *= kd; vz *= kd; }
+    x += vx * h; y += vy * h; z += vz * h;
+    if (y <= R_BALL + 0.03) return new THREE.Vector3(Math.max(-HLX + 1, Math.min(HLX - 1, x)), 0, Math.max(-HWZ + 1, Math.min(HWZ - 1, z)));
+  }
+  return null;
+}
+function _pasAliciGecerli(){
+  const a = window._pasAlici;
+  if (!a) return null;
+  if (!a.p || a.p.dis || duran || golBekleme || performance.now() - a.t > 3800){ window._pasAlici = null; return null; }
+  return a;
+}
+function _santraSerbest(p, insan){
+  const S = window._santra; if (!S) return true;
+  if (p.team !== S.takim || p.gk) return false;
+  if (insan >= 0 || p === insanOyuncu(S.takim)) return true;            // kullanıcının (ya da konuğun) yönettiği oyuncu
+  if (insanTakimi(S.takim)) return false;
+  return p === S.atici || ((!S.atici || S.atici.dis) && p === enYakin(S.takim === 0 ? teamA : teamB));
+}
+// İnsanın yönettiği takım mı? (tek oyunculu maçta A; iki kişilik / arkadaş maçında iki takım da)
+// Güvenlik süreleri yalnızca bağlantısı kopmuş arkadaş-maçı konuğu için: yerel kullanıcı için oyun asla onun yerine oynamaz.
+function _insanKopuk(t){ try{ return t === 1 && !!window._sahaOdaHost && !odaUzakGirdiTaze(); }catch(e){ return false; } }
+function insanTakimi(t){ return t === 0 ? true : (mod === 'iki' || !!window._sahaOdaHost); }
+function aiVurus(p){
+  if (p.cd > 0 || p._karar > 0 || !yakin(p, 1.5)) return;
+  /* KÖK SEBEP (2026-10-04-C, kullanıcı geri bildirimi: "top bende, istek dışı rakibe pas atıyor"): aiVurus her
+     karede KULLANICININ takımındaki yapay zekâ oyuncuları için de çalışıyordu. Kullanıcının pası arkadaşına
+     ulaştığı karede - kontrol o oyuncuya geçmeden ÖNCE - arkadaş topa ilk dokunuşta kendi kararıyla vuruyordu:
+     pas, şut ya da pas bulamazsa ileriye rastgele uzun top (çoğu zaman rakibe). Kullanıcı topu alamadan top
+     elinden çıkıyordu. Artık insanın yönettiği takımda topa yalnızca kullanıcı vurur (kaleci hariç); top
+     arkadaşa gelince kontrol ona geçer. */
+  if (!p.gk && insanTakimi(p.team)) return;
+  // (2026-10-11-G) Yapay zekâ da topu ayağına almadan (ilk dokunuşu yapmadan, 1,5 m uzaktan) vurmaz - kaleci dahil.
+  if (!p._eldenAt && sonDokunanOyuncu !== p && Math.hypot(ball.position.x - p.obj.position.x, ball.position.z - p.obj.position.z) > 0.8) return;
+  /* KALECİ DE KENDİLİĞİNDEN VURMAZ (2026-10-05-D, istemsiz vuruş sensörü testi): insanın takımındaki kaleci, topu
+     ayağına aldığında kendi kararıyla uzaklaştırıyor/pas atıyordu. Artık kontrol kaleciye geçer, kullanıcı Pas ya da
+     Şut tuşuyla oynar. (Elde tutulan top için ayrı güvenlik süresi geçerli - bkz. gkEldeAdim.) */
+  if (p.gk && !p._eldenAt && insanTakimi(p.team) && !(p.team === 1 && mod !== 'iki' && !window._sahaOdaHost)){
+    if (p.team === 0) ctrl = p; else if (mod === 'iki') ctrl2 = p;
+    return;
+  }
+  // Kaleci, ceza sahasında sert/havadan gelen topu AYAKLA uzaklaştırmaz: kurtarış mantığı (eline alma, uzanma,
+  // çelme) devreye girer. Önceden her karede çağrılan bu işlev şutu ayakla anında karşılıyordu.
+  if (p.gk && !p._eldenAt && (Math.hypot(bVel.x, bVel.z) > 7 || ball.position.y > 0.95) && _gkElleAlabilir(p)) return;
+  if (arkadasSuruyor(p)) return;          // topu süren arkadaşının ayağından almaz
+  /* RAKİBİN AYAĞINDAKİ TOPA BEDAVA VURUŞ YOK (2026-11-03-C). ÖLÇÜM: yapay zekâ maçında top sürerken kaptırılan topların çoğu topKontrol'deki
+     kapma/çalım mücadelesinden (beceri yarışı) DEĞİL, buradan geliyordu: süren oyuncunun topu ayağından 0,5-0,85 m açıldığı anda 0,8 m içine
+     giren savunmacının aiVurus'u çalışıyor, hiçbir mücadele olmadan topa doğrudan pas/şut vuruyordu (150 sn'de ~10 kez; kapma mücadelesi 0-1
+     kez). Top süren rakibin ayağındayken (1,6 m içinde) savunmacı topu ancak kapma mücadelesini kazanıp alabilir; kaleci hariç. */
+  { const _sd = sonDokunanOyuncu; if (!p.gk && _sd && _sd !== p && _sd.team !== p.team && !_sd.dis && sonVurusTuru === 'surus'
+      && Math.hypot(ball.position.x - _sd.obj.position.x, ball.position.z - _sd.obj.position.z) < 1.6) return; }
+  if (ofsaytMi(p)){ ofsaytCal(p); return; }
+  topaDokundu(p);
+  const sapma = (2 - (p.team === 1 ? zorKat() : (_zorKapali() ? 1 : AYAR.zor))) * 1.2;
+  if (p.gk){
+    if (Math.random() < 0.5 && pasVer(p, p.team)){        // elle atış
+      p.cd = 0.9; p.tcd = 0.5;
+      try{ if (p._eldenAt && p.obj.userData.hazirModel) modelTekSefer(p.obj.userData, 'elleAtis', 1.6); }catch(e){self.__ds&&self.__ds(23208,e)}
+      return;
+    }
+    // Elden uzağa vuruş: top bırakılır, düşerken (yarım vole) vurulur.
+    if (p._eldenAt){ ball.position.y = 0.45; try{ if (p.obj.userData.hazirModel) modelTekSefer(p.obj.userData, 'sutSag', 1.5); }catch(e){self.__ds&&self.__ds(23212,e)} }
+    else _aiVurusAnim(p);
+    // Topu uzaklaştırma: güçlü kaleci daha uzağa ve daha isabetli (2026-09-27-G).
+    const _k = nit(p,'nKal',0.4);
+    if (!havaPasi(p, p.team, { min:18, max:60, ideal:38 })){
+      const d = new THREE.Vector3(p.dir, 0, (Math.random()-0.5)*(1.1 - _k*0.7)).normalize();
+      bVel.set(d.x*(19 + _k*8), 7.5 + _k*1.5, d.z*(19 + _k*8));
+    }
+    topKilit = 0.4;
+    p.cd = 0.9; p.tcd = 0.5; sonDokunan = p.team; sonDokunanOyuncu = p;
+    sesVurus(0.5); ofsaytTemizle();
+    return;
+  }
+  // KULLANICI BİLDİRDİ: "sürekli paslı oynuyor; top sürme ve hücum yapabilmeli."
+  // Kök sebep: sut sansi sabit %80'di VE baska secenek YOKTU - top ayagina her
+  // dokunduğunda oyuncu ya hemen sut cekiyor ya da hemen pas veriyordu, hic surme
+  // (dribbling) secenegi yoktu. Simdi en yakin rakibe olan mesafeye (baski) gore karar
+  // degisiyor: baski altinda degilse oyuncu sansa gore TOPU SURMEYI secebilir (asagida,
+  // hicbir sey yapmadan devam eder - aiHedef zaten kaleye dogru hedef veriyor, carry
+  // mekanigi topu ayaginin onunde tasir). Sut sansi da mesafeye gore kademeli, sabit
+  // %80 degil - baski altindaysa daha cabuk elden cikarir, degilse daha temkinli secer.
+  const rakipTakimi = p.team === 0 ? teamB : teamA;
+  let enYakinRakip = 999;
+  rakipTakimi.forEach(function(r){
+    if (r.dis) return;
+    const d = r.obj.position.distanceTo(p.obj.position);
+    if (d < enYakinRakip) enYakinRakip = d;
+  });
+  const baskiAltinda = enYakinRakip < 3.2;
+  // İsabet güce bağlı: zayıf oyuncunun şutu kaleyi daha sık ıskalar (2026-09-27-G).
+  const kale = new THREE.Vector3(p.dir*HLX, 0, (Math.random()-0.5)*GOAL_HW*sapma*(1.35 - nit(p,'nIsb',0.4)*0.7));
+  const uzak = p.obj.position.distanceTo(kale);
+  const sutSansi = baskiAltinda ? (uzak < 16 ? 0.7 : (uzak < 24 ? 0.38 : 0.12)) : (uzak < 14 ? 0.5 : uzak < 24 ? 0.28 : (uzak < 27 ? 0.1 : 0.05));
+  if (uzak < 31 && Math.random() < sutSansi){
+    const d = kale.sub(ball.position).setY(0).normalize();
+    const _ss = (24 + Math.random()*7) * (0.72 + 0.28 * nit(p,'nSut',1));   // (2026-11-03-C) bkz. ŞUT HIZI GERÇEK ARALIKTA
+    _aiVurusAnim(p);
+    bVel.set(d.x*_ss, gHedef(2.6, _ss, _kaleMesafe(ball.position.x, d.x, p.dir)), d.z*_ss);
+    topKilit = 0.3;
+    p.cd = 0.5; p.tcd = 0.4;
+    sonDokunan = p.team; sonDokunanOyuncu = p;
+    (p.team === 0 ? istat.a : istat.b).sut++;
+    var _aDet = sutKaydet(p, false);
+    try{ spk('sut', { p:p, d:_aDet }); if(uzak < 24) ozetKaydet('firsat', (p.ad||'').split(/\s+/).pop(), 2500, p.team); }catch(e){self.__ds&&self.__ds(23255,e)}
+    sesVurus(0.8); ofsaytHesapla(p.team);
+    return;
+  }
+  // BASKI YOKSA TOPU SÜR: hiçbir şey yapmadan devam et - aiHedef() bu oyuncuyu zaten
+  // kaleye doğru yönlendiriyor, birkaç adım sonra tekrar değerlendirilecek. Bu, "hep
+  // pas" hissi yerine gerçek bir hücum/sürme hissi yaratır.
+  // ÖNÜ BOŞSA SÜR (2026-10-04-C): ileri yönde 8 m'lik koni içinde rakip yoksa yapay zekâ çoğunlukla topu sürerek
+  // ilerler; boş alanı paslaşarak harcamaz (yan paslarla oyalanıp hiç şut pozisyonuna gelemiyordu).
+  const _onBos = !rakipTakimi.some(function(r){ if (r.dis) return false; const rx = r.obj.position.x - p.obj.position.x, rz = r.obj.position.z - p.obj.position.z, rd = Math.hypot(rx, rz);
+    return rd < 8 && (rx * p.dir) / Math.max(0.1, rd) > 0.45; });
+  // ÇALIM (2026-10-04-E, kullanıcı: "top yapay zekâ kontrolündeyken sürekli pas yapıyor, çalıma girmiyor, top sürmüyor"):
+  // KÖK SEBEP - baskı altındaki oyuncunun sürme ihtimali (nSur - 0,95)×1,2 idi: ortalama oyuncuda ~%6. Rakip
+  // 3,2 m'ye girdiği an neredeyse her zaman pas veriyordu; çalım girişimi pratikte hiç olmuyordu. Artık baskı
+  // altında da çalım becerisine göre %20-55 rakibin üstüne gider (topKontrol'deki kapma/çalım yarışı devreye girer,
+  // aiHedef rakipten uzak tarafa kıvrılır); boşlukta %60-85 sürer. Sürme kararı daha uzun sürer (pas pas pas yerine).
+  const _sur = nit(p,'nSur',1);
+  /* (2026-10-16-B) Baskıyı hisset: rakip 1,8 m içindeyse ya da iki rakip sıkıştırıyorsa yapay zekâ topu elden çıkarır
+     (pas/şut), sürme ihtimali çok düşer; 3,2 m'de çalım ihtimali eskisinden düşük. */
+  const _sikisti = enYakinRakip < 1.8 || baskiAltindakiRakipler(p, 2.6) >= 2;
+  // (2026-11-03-B) Savunma arkasına koşu başladıysa pasör (pas görüşüne göre) koşu yoluna pası dener; uygun değilse eski karar sürer.
+  if ((p.team === 0 ? teamA : teamB).some(m => m !== p && (m._kosuBit || 0) > saat) && Math.random() < 0.35 + 0.35 * Math.min(1, Math.max(0, nit(p,'nPas',1) - 0.6) / 0.6)
+      && pasVer(p, p.team, null, 'kosu')){ p._karar = 0; return; }
+  const _surSans = _sikisti ? Math.max(0.05, Math.min(0.2, 0.1 + (_sur - 1) * 0.4))
+                 : baskiAltinda ? Math.max(0.12, Math.min(0.4, 0.22 + (_sur - 1) * 0.8))
+                                : (_onBos ? 0.85 : Math.min(0.75, 0.55 + (_sur - 1) * 0.5));
+  if (Math.random() < _surSans){
+    // KÖK SEBEP (2026-10-04-C, "rakip hücumu eksik"): sürme kararı p.cd ile bekletiliyordu - ama p.cd > 0 olan
+    // oyuncu topKontrol'de topa DOKUNAMAZ. Yapay zekâ "süreyim" deyip kaleye koşuyor, top arkada kalıyordu
+    // (sürme hiç gerçekleşmiyordu). Artık yalnızca bir sonraki KARAR ertelenir; top ayağında taşınır.
+    p._karar = baskiAltinda ? 0.5 + Math.random()*0.4 : 0.8 + Math.random()*0.8;
+    return;
+  }
+  if (!pasVer(p, p.team)){
+    // Güvenli pas yoksa: baskı altında değilse topu sürmeye devam eder (kör uzun top rakibe gidiyordu);
+    // baskı altındaysa uzaklaştırır - kenara doğru, kendi kalesinin önünden uzağa.
+    if (!baskiAltinda){ p._karar = 0.4; return; }
+    _aiVurusAnim(p);
+    const _kz = Math.sign(p.obj.position.z) || (Math.random() < 0.5 ? -1 : 1);
+    bVel.set(p.dir*19, 4, _kz*(4 + Math.random()*6));
+    topKilit = 0.3;
+    p.cd = 0.4; p.tcd = 0.4; sonDokunan = p.team; sonDokunanOyuncu = p;
+    ofsaytTemizle();
+  }
+}
+
+/* ---------- top kontrolü / sürüş ---------- */
+// Sert top oyuncuya çarptı (bkz. SERT TOP MIKNATIS GİBİ TUTULMAZ): gövdeye dik hız bileşeninin %38'i geri döner, top hızının %62'siyle ve
+// ±20°'lik rastgele sapmayla seker; oyuncu 0,4 sn topa yeniden dokunamaz.
+function _topBlok(p){
+  let nx = ball.position.x - p.obj.position.x, nz = ball.position.z - p.obj.position.z; const nd = Math.hypot(nx, nz);
+  if (nd > 0.05){ nx /= nd; nz /= nd; } else { const h = Math.hypot(bVel.x, bVel.z) || 1; nx = -bVel.x / h; nz = -bVel.z / h; }
+  const vn = bVel.x * nx + bVel.z * nz;
+  if (vn < 0){ bVel.x -= 1.38 * vn * nx; bVel.z -= 1.38 * vn * nz; }
+  const a = (Math.random() - 0.5) * 0.7, c = Math.cos(a), sn = Math.sin(a), k = 0.62;
+  const vx = (bVel.x * c - bVel.z * sn) * k, vz = (bVel.x * sn + bVel.z * c) * k;
+  bVel.x = vx; bVel.z = vz; bVel.y = Math.max(0.5, Math.abs(bVel.y) * 0.4 + Math.random() * 2.2); bSpin = 0;
+  topaDokundu(p);
+  p.tcd = 0.4; topKilit = 0.1; sonDokunan = p.team; sonDokunanOyuncu = p; sonVurusTuru = 'sekme';
+  try{ sesVurus(0.3); }catch(e){}
+}
+function topKontrol(dt){
+  if (topKilit > 0) return;                    // vuruştan hemen sonra kimse topa yapışmasın
+
+  // aynı anda yalnızca tek oyuncu topu kontrol eder; sahip olan biraz avantajlı
+  // TAKIM ARKADAŞINDAN TOP ÇALMA (kullanıcı bildirdi): En yakın oyuncu takıma bakılmadan
+  // seçiliyordu - kullanıcının oyuncusu topu süren arkadaşına yaklaşınca topu alıyordu.
+  // Artık bir oyuncu topu SÜRERKEN (ayağında) takım arkadaşları topu ondan alamaz; top
+  // yalnızca pasla ya da rakip müdahalesiyle el değiştirir. Serbest topta herkes alabilir.
+  const _sahip = sonDokunanOyuncu;
+  /* TOP ANİDEN BAŞKASINA GEÇİYORDU (2026-10-16-E, kullanıcı: "maç oynanırken top aniden başkasına geçiyor"). KÖK SEBEP 1:
+     top süren oyuncudan bir dokunuşla 1,6 m'den fazla açıldığı ANDA "kimsenin değil" sayılıyordu; kontrol çemberindeki (1,45 m)
+     en yakın oyuncu - rakip ya da takım arkadaşı - topu HİÇBİR mücadele olmadan, bir karede alıyordu. Artık top süren
+     oyuncunun son dokunuşundan sonraki 0,7 sn (2,6 m'ye kadar) top hâlâ onundur: arkadaşı alamaz, rakip ancak kapma
+     mücadelesini kazanırsa alır. KÖK SEBEP 2 aşağıda (kapma mesafesi ve top kazanma hareketi). */
+  const _sahipMes = _sahip ? Math.hypot(ball.position.x - _sahip.obj.position.x, ball.position.z - _sahip.obj.position.z) : 99;
+  const _surulen = !!(_sahip && !_sahip.dis && sonVurusTuru === 'surus'
+    && (_sahipMes < 1.6 || (_sahipMes < 2.6 && performance.now() - (_sahip._surusT || 0) < 700)));
+  let p = null, bd = 1.45;
+  const _topHizK = Math.hypot(bVel.x, bVel.z);
+  for (const q of players){
+    if (q.dis || q.cd > 0 || q.tcd > 0 || q.kayma > 0) continue;
+    if (_surulen && q !== _sahip && q.team === _sahip.team) continue;
+    // KALECİ ELLE ALACAĞI TOPU AYAKLA/GÖĞÜSLE KESMEZ (2026-10-04-B, kullanıcı: "kaleci tek bir hareketle topu
+    // tutuyor"): ceza sahasında sert ya da havadan gelen top kalecinin kurtarış mantığına bırakılır (eline alır,
+    // uzanır, çeler). Önceden bu topu sıradan oyuncu gibi ayağıyla/göğsüyle anında yavaşlatıyordu.
+    if (q.gk && (ball.position.y > 0.95 || _topHizK > 7) && _gkElleAlabilir(q)) continue;
+    if (q._zipT > 0 && ball.position.y < 0.45) continue;              // zıplayan barajın altından geçen top
+    let d = Math.hypot(ball.position.x - q.obj.position.x, ball.position.z - q.obj.position.z);
+    /* KENDİ PASINI YENİDEN ALMA (2026-10-11-B, kullanıcı: "kontrol edilen takımın oyuncusu kendisine pas veriyor").
+       KÖK SEBEP: son dokunan oyuncuya topu almada 0,35 m avantaj veriliyordu - bu avantaj pas verende de geçerliydi.
+       Pasın bekleme süresi (0,3 sn) bitince pası veren, yavaş giden (yağmur/çim, kısa pas) topun hâlâ yanındaysa onu
+       yeniden alıyordu: top arkadaşa gitmeden pasörde kalıyordu. Artık avantaj yalnızca topu süren oyuncuya verilir;
+       pas yoldayken pasör, top alıcıya varana ya da pas süresi dolana kadar topa dokunamaz. */
+    if (q === sonDokunanOyuncu && sonVurusTuru === 'surus') d -= 0.35;
+    { const _pa = window._pasAlici; if (_pa && _pa.pasor === q && _pa.p !== q && q === sonDokunanOyuncu && (sonVurusTuru === 'pas' || sonVurusTuru === 'tac')
+        && performance.now() - _pa.t < 1600 && _pasAliciGecerli()) continue; }
+    if (d < bd){ bd = d; p = q; }
+  }
+  if (!p) return;
+
+  /* ÇALIM / KAPMA (2026-09-27-G): Top birinin ayağındayken rakip, yalnızca yakın olduğu
+     için topu ALAMAZ. Her yaklaşmada (oyuncu başına ~0.45 sn'de bir) kapma becerisi (nKap)
+     ile sürenin çalım becerisi (nSur) yarışır. Kaybeden savunmacı kısa süre topa
+     giremez (çalımlandı). Önceden topa 0.35 m daha yakın olan her rakip topu anında alıyordu -
+     güç hiç rol oynamıyordu. */
+  if (_surulen && p !== _sahip && p.team !== _sahip.team && !p.gk){
+    /* KÖK SEBEP 2: kapma 1,45 m'den deneniyordu ve kazanınca top rakibin ayağına doğrudan çekiliyordu - ekranda savunmacı
+       topa dokunmadan top ona "geçiyordu". Artık rakip topa gerçekten uzanabileceği mesafede (1,05 m) olmalı; kazanınca
+       ayağını uzatıp topu dürter (top kısa bir sekmeyle ondan yana kaçar, sonra onun ayağına gelir). */
+    if (bd > 1.05) return;
+    if ((p._kapT || 0) > 0) return;
+    p._kapT = 0.45;
+    /* (2026-10-16-B) Baskı: temel kapma şansı 0,42 → 0,52; ikinci bir rakip de yakındaysa (ikili sıkıştırma) +%35,
+       top depar atarken sürülüyorsa (top ayaktan açılır) +%15. Çalımlanan savunmacının toparlanması 0,55 → 0,4 sn. */
+    const _ikili = baskiAltindakiRakipler(_sahip, 2.6) >= 2 ? 1.35 : 1;
+    const _deparla = (_sahip.kos || (_sahip.vel && Math.hypot(_sahip.vel.x, _sahip.vel.z) > 7.6)) ? 1.15 : 1;
+    const sans = Math.max(0.1, Math.min(0.88, 0.52 * nit(p,'nKap',1) / Math.max(0.6, nit(_sahip,'nSur',1)) * (1 + tasimaYorgunluk(_sahip) * 0.6) * _ikili * _deparla));
+    if (Math.random() > sans){
+      p.tcd = 0.4;                                       // çalımlandı
+      if (_sahip === ctrl) olayMesaj('', 'Çalım', 600);
+      try{ spk('calim', { p:_sahip, s:p }); }catch(e){self.__ds&&self.__ds(23359,e)}
+      return;
+    }
+    try{ spk('kapma', { p:p, s:_sahip }); }catch(e){self.__ds&&self.__ds(23362,e)}
+    { const _kx = p.obj.position.x - ball.position.x, _kz = p.obj.position.z - ball.position.z, _kd = Math.hypot(_kx, _kz) || 1;
+      const _f = yon(p);
+      bVel.x = _kx / _kd * 1.6 + _f.x * 1.2 + (p.gx || 0) * 0.4; bVel.z = _kz / _kd * 1.6 + _f.z * 1.2 + (p.gz || 0) * 0.4; bVel.y = 0; bSpin = 0;
+      try{ if (p.obj.userData && p.obj.userData.hazirModel) modelTekSefer(p.obj.userData, 'pas', 1.7); }catch(e){}
+      _sahip.tcd = 0.35; p._alT = 0.3; topaDokundu(p);
+      sonDokunan = p.team; sonDokunanOyuncu = p; sonVurusTuru = 'sekme'; p.tcd = 0.08;
+      return; }
+  }
+
+  if (ofsaytTakim === p.team && ofsaytAday.indexOf(p) >= 0){ ofsaytCal(p); return; }
+  if (ofsaytTakim >= 0 && p.team !== ofsaytTakim) ofsaytTemizle();
+  // OFSAYT (Kural 11): Ofsayt pozisyonu, takım arkadaşının topa OYNADIĞI an değerlendirilir.
+  // Ofsaytta OLMAYAN bir arkadaş topu alıp oynadıysa eski adaylar geçersizdir; bir sonraki
+  // pas/şutta ofsaytHesapla yeniden bakar. Önceden eski liste kalıyor, arkadaş topu sürüp
+  // sonra verdiğinde oyuncu artık ofsaytta olmasa bile ofsayt çalınabiliyordu.
+  // (Dokunuşa bağlı kontroller topaDokundu() içinde, gerçek temas noktalarında yapılır.)
+
+  const topHiz = Math.hypot(bVel.x, bVel.z);
+  const oyuncuHiz = Math.hypot(p.vel.x, p.vel.z);
+
+  /* TOP OYUNCUYA ULAŞMADAN YÖN DEĞİŞTİRMESİN (2026-10-09-M, kullanıcı: "top sistem bazlı hareket ediyor ve oyuncuya
+     gitmeden yön değiştiriyor"). KÖK SEBEP: kontrol yarıçapı 1,45 m idi; pasla/şutla gelen top bu çembere girdiği
+     ANDA (henüz ayağa 1-1,4 m varken) hızı oyuncunun hızına eşitleniyor ve ayağa çekiliyordu - ekranda top havada/yerde
+     oyuncuya varmadan kırılıp oyuncuya "yapışıyor" gibi görünüyordu. Artık serbest ve gelmekte olan top, ancak gerçekten
+     ayağa ulaştığında (0,8 m) ya da oyuncunun yanından geçmeye başladığında (en yakın nokta) karşılanır. */
+  if (!_surulen && p !== sonDokunanOyuncu && topHiz > 2.5){
+    const _rx = ball.position.x - p.obj.position.x, _rz = ball.position.z - p.obj.position.z;
+    const _yaklasiyor = (_rx * bVel.x + _rz * bVel.z) < 0;
+    if (_yaklasiyor && bd > 0.8) return;
+  }
+
+  /* SERT TOP MIKNATIS GİBİ TUTULMAZ (2026-11-10-A, kullanıcı: "oyuncunun topa olan davranışı... gerçeğe yansıt"). KÖK SEBEP: top bir oyuncunun
+     1,45 m yakınından geçtiği an - hızı ne olursa olsun - o oyuncu topu kusursuz kontrol ediyordu: 30 m/sn'lik şut bile defans oyuncusunun
+     ayağında/göğsünde ölüyor, yanından 1,4 m açıktan geçen top ayağına yapışıyordu. ŞİMDİ: (1) uzanma mesafesi topun hızına bağlı - yavaş topa
+     1,45 m, 24 m/sn ve üstü topa 0,85 m (bacağını ancak bu kadar uzatabilir); daha açıktan geçen top yoluna devam eder. (2) Sert şut (14 m/sn+)
+     ya da çok sert top (21 m/sn+) oyuncuya çarparsa kontrol edilemez: gövdeden/bacaktan SEKER (blok) - hızının bir kısmıyla, çarpma açısına
+     göre. (3) Pasın hedefindeki oyuncu ve kaleci eskisi gibi karşılar. */
+  const _pa0 = window._pasAlici, _alici = !!(_pa0 && _pa0.p === p), _hiz3 = Math.hypot(bVel.x, bVel.y, bVel.z);
+  if (!_surulen && p !== sonDokunanOyuncu && !_alici && !p.gk){
+    if (bd > 1.45 - 0.6 * Math.max(0, Math.min(1, (_hiz3 - 12) / 12))) return;
+    const _sutMu = (sonVurusTuru === 'sut' || sonVurusTuru === 'kafa');
+    if (_hiz3 > (_sutMu ? 14 : 21)){
+      if (ball.position.y > (p._zipT > 0 ? 2.6 : 2.0)) return;            // başının üstünden geçer
+      const _rakipSut = _sutMu && sonDokunan !== p.team;
+      _topBlok(p);
+      if (_rakipSut) olayMesaj('', 'Blok', 700);
+      return;
+    }
+  }
+
+  /* hava topu: göğüsle/ayakla indir */
+  if (ball.position.y > 0.95){
+    if (ball.position.y < (p._zipT > 0 ? 3.0 : 2.4) && bd < 1.25){
+      /* Yumuşak indirme: top hızını bir anda kesip yere çakmak yerine oyuncunun önüne düşürülür. */
+      const _f = yon(p);
+      bVel.x = bVel.x * 0.22 + _f.x * 1.6 + (p.gx || 0) * 0.5; bVel.z = bVel.z * 0.22 + _f.z * 1.6 + (p.gz || 0) * 0.5; bVel.y = Math.min(bVel.y * 0.2, -0.6);
+      p._alT = 0.3;
+      topaDokundu(p);
+      p.tcd = 0.18; sonDokunan = p.team; sonDokunanOyuncu = p; sonVurusTuru = 'sekme';
+      gurultu(0.05, 0.06, 600);
+    }
+    return;
+  }
+
+  /* sert gelen top: önce ilk dokunuşla yavaşlat, aynı karede sürmeye başlama */
+  if (topHiz > oyuncuHiz + 7){
+    /* Yumuşak ilk dokunuş: top sert geldiğinde hız tek karede kesilip ters yöne dönmez; gelen yönün bir kısmı korunur,
+       oyuncunun gidiş yönüne doğru bükülür ve sonraki karelerde yavaşça ayağa alınır (p._alT). */
+    const _f = yon(p), _gx = p.gx || 0, _gz = p.gz || 0;
+    /* (2026-11-10-A) İLK DOKUNUŞ KALİTESİ: eskiden her oyuncu her sertlikteki topun hızını aynı oranda (%24) kesiyordu. Artık araya girerek
+       aldığı (kendisine atılmamış) sert topta ve top sürme becerisi zayıf oyuncuda top ayaktan biraz daha açılır (%24-42). */
+    const _ilk = Math.min(0.42, 0.24 + (_alici ? 0 : Math.max(0, topHiz - 14) * 0.02) + Math.max(0, 1 - nit(p, 'nSur', 1)) * 0.15);
+    bVel.x = bVel.x * _ilk + _gx * 0.6 + _f.x * 1.2; bVel.z = bVel.z * _ilk + _gz * 0.6 + _f.z * 1.2; bSpin = 0;
+    p._alT = 0.3;
+    topaDokundu(p);
+    try{ if(oyuncuHiz < 3.5 && p.obj.userData.hazirModel) modelTekSefer(p.obj.userData, 'kontrol', 1.0); }catch(e){}   // (2026-11-20-B) ilk kontrol hareketi (yalnız yavaşken - koşuyu kesmez)
+    p.tcd = 0.16; sonDokunan = p.team; sonDokunanOyuncu = p; sonVurusTuru = 'sekme';
+    gurultu(0.05, 0.07, 600);
+    return;
+  }
+
+  /* sürüş (2026-09-27-G, kullanıcı: "top oyuncunun çok önünde gidiyor; oyuncu topa
+     dokunduğunda top ilerlesin")
+     KÖK SEBEP: Top, oyuncunun BAKIŞ yönünde 0.95-1.35 m öne hedefleniyor ve oyuncunun
+     İSTENEN hızıyla (p.vel) itiliyordu. Oyuncu dönerken gerçekte bu hızın %45-100'üyle
+     ilerliyor; üstüne topun oyuncudan 4.5 m/sn DAHA HIZLI gitmesine izin veriliyordu.
+     Sonuç: top her dönüşte ve depar başında oyuncudan kaçıp kontrol yarıçapının dışına
+     çıkıyor, oyuncu topun peşinden koşuyordu.
+     ÇÖZÜM: Top oyuncunun GERÇEK hareket yönünde, ayağının dibinde (yürürken ~0.55 m,
+     koşarken ~0.8 m) tutulur ve oyuncunun GERÇEK hızıyla taşınır; asla oyuncudan hızlı
+     gitmez. Top her "dokunuşta" (koşarken ~0.3 sn, yürürken ~0.45 sn) hafifçe ileri itilir
+     ve oyuncuya geri gelir - top ancak oyuncu ona dokununca ilerler.
+     GÜÇ: Top sürme becerisi (nSur) mesafeyi ve dokunuş sıklığını belirler; zayıf oyuncu
+     depar atarken arada topu fazla açabilir (sert dokunuş), güçlü oyuncuda bu neredeyse
+     hiç olmaz. */
+  const ns = nit(p, 'nSur', 1);
+  const gv = Math.hypot(p.gx || 0, p.gz || 0);
+  let fx, fz;
+  if (gv > 0.4){ fx = p.gx / gv; fz = p.gz / gv; }
+  else if (p._beceri){ fx = p._beceri.f.x; fz = p._beceri.f.z; }     // beceri sırasında gövde dönse de top hareket yönünde kalır
+  else { const f = yon(p); fx = f.x; fz = f.z; }
+  p._dokT = (p._dokT || 0) - dt;
+  let itme = 0;
+  /* DOKUNUŞ RİTMİ (2026-11-01-J, kullanıcı: "robotik hareketler"). KÖK SEBEP: top, oyuncunun önündeki sabit noktaya her karede çekiliyordu;
+     "dokunuş" yalnızca tek karelik 0,2-0,4 m'lik bir hedef kaymasıydı (ekranda ~10 cm titreme) - top ayağa yapışık kayıyordu. ŞİMDİ her
+     dokunuşta top öne açılır (0,1 sn'de), oyuncu yetiştikçe bir sonraki dokunuşa kadar ayağa geri yaklaşır; dokunuş koşu animasyonunda ayağın
+     yere bastığı ana denk gelir, top dokunan ayağın tarafına hafifçe kayar. Açılma mesafesi deparda ve zayıf sürme becerisinde büyük. */
+  let _anFaz = null; try{ const _ra = p.obj.userData.anim && p.obj.userData.anim.eylem && p.obj.userData.anim.eylem.run; if (_ra) _anFaz = (_ra.time / (_ra.getClip().duration || 1)) % 1; }catch(e){}
+  const _adimAn = _anFaz != null && p._anFaz0 != null && Math.floor(_anFaz * 2) !== Math.floor(p._anFaz0 * 2);   // adım evresi yarım tur geçti: ayak yere bastı
+  p._anFaz0 = _anFaz;
+  if (p._dokT <= 0 && gv > 0.8 && (_adimAn || _anFaz == null || p._dokT < -0.25)){
+    p._dokT = (p.kos ? 0.30 : 0.45) / Math.max(0.7, ns);
+    p._dokS = 0; p._dokP = p._dokT; p._dokAyak = -(p._dokAyak || 1);
+    itme = 1;
+    // Sert dokunuş: yalnızca depar atarken ve beceriye bağlı (güçlüde ~%0, zayıfta ~%9).
+    // (2026-10-05-D) Sert dokunuş insanın oyuncusunda "kendi kendine vurdu" gibi görünüyordu: sıklık yarıya, itme 2 m/sn'ye indi.
+    /* KÖK SEBEP (2026-10-07-B, kullanıcı: "top sürerken baskı hissedildiğinde veya belli bir süre geçtikten sonra oyuncu
+       kendiliğinden pas veriyor"): depar sırasında her dokunuşta beceriye bağlı "sert dokunuş" zarı atılıyordu; zayıf
+       oyuncuda birkaç saniyede bir top oyuncunun hızının 2 m/sn üstünde ileri fırlıyor ve 0,28 sn dokunulamıyordu -
+       top öndeki arkadaşa ya da rakibe gidiyor, ekranda "kendi kendine pas" gibi görünüyordu (istemsiz vuruş
+       sensörünün 'surus' kayıtları). Artık yalnızca yapay zekâ oyuncularında var; insanın oyuncusu topu yalnızca
+       Pas/Şut tuşuyla bırakır. */
+    if (p.kos && !insanTakimi(p.team) && Math.random() < Math.max(0, (1.05 - ns)) * 0.22){
+      bVel.x = (p.gx||0) + fx * 2.0; bVel.z = (p.gz||0) + fz * 2.0; bVel.y = 0; bSpin = 0;
+      p.tcd = 0.28;
+      if (sonDokunanOyuncu !== p) topaDokundu(p);
+      sonDokunan = p.team; sonDokunanOyuncu = p; sonVurusTuru = 'surus'; p._surusT = performance.now();
+      return;
+    }
+  }
+  p._dokS = (p._dokS == null ? 9 : p._dokS) + dt;
+  const _tau = p._dokP ? p._dokS / p._dokP : 9, _egri = _tau < 0.22 ? Math.sin(_tau / 0.22 * Math.PI / 2) : Math.max(0, 1 - (_tau - 0.22) / 0.78);
+  const _acil = gv > 0.8 ? (p.kos ? 0.55 : 0.3) * (0.75 + (1.15 - ns) * 0.9 + tasimaYorgunluk(p) * 0.6) : 0;
+  const mesafe = (p.kos ? 0.62 : 0.48) + (1.15 - ns) * 0.2 + _acil * _egri;
+  const _yan = (p._dokAyak || 1) * 0.09 * _egri;                          // dokunan ayağın tarafı

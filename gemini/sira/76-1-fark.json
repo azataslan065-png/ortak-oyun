@@ -1,0 +1,15 @@
+{
+ "baglam": [
+  "saha/cevap/hepsi-tur5.md",
+  "saha/fark-tur6.txt"
+ ],
+ "resim": [
+  "saha/resim/16_mac.jpg",
+  "saha/resim/21_mac_sonu.jpg",
+  "saha/resim/22_ofsayt_tekrari.jpg",
+  "saha/resim/23_rakip_analizi.jpg",
+  "saha/resim/24_stadyum_ekrani.jpg"
+ ],
+ "gorev": "Sen SAHA futbol oyununun denetçisisin. KÖK = eski oyun (saha.html, JavaScript), Godot = yeni sürüm. Yalnız oyun motoru değişiyor; oynanış, kural ve sayılar aynı kalmalı. AZAT sıkı denetim istiyor.\n5. turdaki bulguların ve o günden beri yapılan bütün değişiklik aşağıda. Her maddeni tek tek yaz: ÇÖZÜLDÜ / ÇÖZÜLMEDİ (kod satırıyla). Farkta yeni hata ara. Görüntülere bak.\nClaude'un notları (kodla karşılaştır): bu turda yapılmayan ÖNEM 3'ler: geri bildirim eklerinde video küçük resmi ve WebM süresi; sahaAktif onDisconnect (REST'te yok, lastSeen kullanılır); _kd_ayir küçültme yedeği (5 dizilişte çakışma kalmıyor); \"Tüm oyuncular\" iç kaydırması (AZAT iç içe kaydırmadan şikâyet etmişti, bilerek tek kaydırma). Mac sonu görüntüsündeki 0'lar testten: maç birkaç saniyeye kısaltılıyor.\nSonda üç satır: HESAP: ONAY/RET, TAKIM: ONAY/RET, MAÇ: ONAY/RET. ÖNEM 1 ya da 2 açık madde varsa RET. Bulgu biçimi: [ÖNEM 1/2/3] başlık | KÖK satır ya da işlev | Godot işlev | oyuncu ne görür. ÖNEM 1 oyunu bozar, 2 görülür fark, 3 küçük. Kodla gösteremediğini 'emin değilim' diye ayır. KÖK'te hiç çalışmayan (erken return ile kapatılmış) kodu eksik sayma. Verilmeyen işlev için 'yok' deme, 'verilmedi' de.",
+ "cikti": "saha/cevap/hepsi-tur6.md"
+}

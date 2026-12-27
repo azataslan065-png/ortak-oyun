@@ -1,0 +1,1341 @@
+  const _yan = (p._dokAyak || 1) * 0.09 * _egri;                          // dokunan ayağın tarafı
+  const hx = p.obj.position.x + fx*mesafe - fz*_yan;
+  const hz = p.obj.position.z + fz*mesafe + fx*_yan;
+  // Topu yeni alan oyuncuda (ilk ~0,3 sn) ayağa çekme yumuşak yapılır; top bir karede ayağa "ışınlanmaz".
+  if ((p._alT || 0) > 0) p._alT -= dt;
+  if (yeniSurusAcik()){
+    /* YENİ MOTOR TOP SÜRME - 2. AŞAMA (2026-11-20-D). ÖNCEDEN: top her karede oyuncunun önündeki noktaya ÇEKİLİYOR, hızı da oyuncunun hızına
+       eşitleniyordu - top fizikle değil konumla taşınıyordu (oyuncu dönünce top anında onunla döner, rakip ve çarpışmalar topun gerçek hızını görmez).
+       ŞİMDİ top yalnızca DOKUNUŞLA hareket eder: her dokunuşta (koşu ritmi 0,30-0,45 sn, ayağın yere bastığı an - eskisiyle aynı ritim) top, bir
+       sonraki dokunuşa kadar oyuncunun önündeki hedefe (koşarken ~0,6 m, deparda açılma payıyla 1 m'ye kadar, zayıf sürücüde daha açık) varacak
+       hızla itilir; iki dokunuş arasında top fizikle serbest yuvarlanır. Sonuç: top hep ayağın ÖNÜNDE kalır (oyuncu topun üstüne basmaz), sert
+       dönüşte top eski yönünde birkaç adım gider - oyuncu ancak topa yetişince yeni yöne çevirir (35°'den keskin dönüşte top menzildeyse hemen
+       dokunur). Ayarlar > Görüntü > "Yeni top sürme" kapatılırsa eski davranış. */
+    const pvx = p.gx || 0, pvz = p.gz || 0, rx = ball.position.x - p.obj.position.x, rz = ball.position.z - p.obj.position.z;
+    const once = rx * fx + rz * fz, yanS = -rx * fz + rz * fx, ilkAlim = sonDokunanOyuncu !== p || (p._alT || 0) > 0;
+    const sf = p._surF, keskin = !!(sf && (sf[0] * fx + sf[1] * fz) < 0.82 && bd < 1.05 && once > -0.25);
+    p._surD = (p._surD || 0) - dt;
+    const kac = Math.hypot(bVel.x - pvx, bVel.z - pvz);
+    /* 0,2 sn sonraki konum öngörülür: oyuncu hızlanıyorsa top ayağın altına girmeden önce dokunulur */
+    const onceSonra = once + ((bVel.x - pvx) * fx + (bVel.z - pvz) * fz) * 0.2;
+    const gvH = Math.min(1, gv / 8.5);
+    if ((itme || ilkAlim || keskin || onceSonra < 0.38 || once < 0.3 || Math.abs(yanS) > 0.38 || (gv < 0.4 && kac > 0.6)) && p._surD <= 0){
+      const T = gv < 0.4 ? 0.3 : Math.max(0.2, (p.kos ? 0.30 : 0.42) / Math.max(0.7, ns) * (1 - gvH * 0.25)), tt = ilkAlim ? 0.25 : T;
+      const hedef = gv < 0.4 ? 0.45 : (p.kos ? 0.66 : 0.52) + (1.15 - ns) * 0.2 + _acil * 0.75 + gvH * 0.25;
+      const yanH = (p._dokAyak || 1) * 0.07;
+      const Hx = p.obj.position.x + pvx * tt + fx * hedef - fz * yanH, Hz = p.obj.position.z + pvz * tt + fz * hedef + fx * yanH;
+      let vx = (Hx - ball.position.x) / tt, vz = (Hz - ball.position.z) / tt;
+      const dvx = vx - pvx, dvz = vz - pvz, dv = Math.hypot(dvx, dvz), dvMax = 4.5;           // ayakla verilebilecek en büyük hız farkı
+      if (dv > dvMax){ vx = pvx + dvx / dv * dvMax; vz = pvz + dvz / dv * dvMax; }
+      bVel.x = vx; bVel.z = vz; p._surD = 0.07; p._surF = [fx, fz];
+    }
+    bVel.y = 0; bSpin = 0;
+  } else {
+  const a = Math.min(1, dt * (((p._alT || 0) > 0 || sonDokunanOyuncu !== p) ? (6 + ns * 4) : (14 + ns * 8)));          // topu ayağa çekme sertliği
+  ball.position.x += (hx - ball.position.x) * a;
+  ball.position.z += (hz - ball.position.z) * a;
+  bVel.x = p.gx || 0; bVel.z = p.gz || 0;
+  bVel.y = 0; bSpin = 0;
+  }
+  if (sonDokunanOyuncu !== p) topaDokundu(p);
+  sonDokunan = p.team; sonDokunanOyuncu = p; sonVurusTuru = 'surus'; p._surusT = performance.now();
+}
+
+/* ---------- duran toplar ---------- */
+const ETIKET = { tac:'Taç', korner:'Korner', kale:'Kale vuruşu', serbest:'Serbest vuruş', penalti:'Penaltı' };
+/* DURAN TOP ATICILARI (2026-10-03-A, kullanıcı: "penaltı, taç, serbest vuruş, korner vb. durumlarda topun
+   başında kullanıcının önceden belirlediği oyuncu olacak; belirlenmediyse rastgele birer oyuncu seçilecek").
+   ÖNCEDEN: her duran topta topa EN YAKIN oyuncu atıcıydı.
+   ŞİMDİ: Takım > Kadro > "Duran top atıcıları"nda her tür için oyuncu seçilir (kullanicilar/{uid}/duranTop).
+   Seçilen oyuncu sahadaysa o atar. Seçim yoksa (ya da oyuncu sahada değilse - yedekte, oyundan çıktı,
+   kırmızı kart) o tür için maç başında RASTGELE bir saha oyuncusu belirlenir ve maç boyunca o kullanır;
+   o da oyundan çıkarsa yeni rastgele oyuncu seçilir. Rakip takım (yapay zekâ) için de rastgele atıcı.
+   Kaleci atıcı olmaz; kale vuruşunu kaleci kullanır. */
+var DURAN_TIPLERI = [['penalti','Penaltı'],['serbest','Serbest vuruş'],['korner','Korner'],['tac','Taç']];
+window._duranRastgele = { 0:{}, 1:{} };
+function duranAticiSifirla(){ window._duranRastgele = { 0:{}, 1:{} }; }
+function _duranUygun(p, takim){ return !!(p && !p.gk && !p.dis && p.team === takim && sahada(p) && !p.degAnim); }
+function duranAtici(tip, takim){
+  try{
+    if(tip === 'penalti' && window._penAtici && window._penAtici.team === takim) return window._penAtici;   // penaltı atışlarında sıradaki atıcı
+    if(window._antAticiZorla && window._antAticiZorla.tip === tip && _duranUygun(window._antAticiZorla.p, takim)) return window._antAticiZorla.p;   // (2026-10-25-E) antrenmanda seçilen atıcı
+    var liste = (takim === 0 ? teamA : teamB);
+    // Kullanıcının seçimi: insan takımı (A) her zaman kullanıcının kendi kadrosudur.
+    if(takim === 0 && benimKayit && benimKayit.duranTop && benimKayit.duranTop[tip]){
+      var o = (magazaHavuz || {})[benimKayit.duranTop[tip]];
+      if(o && o.ad){
+        var ad = String(o.ad).trim();
+        var sec = liste.find(function(p){ return _duranUygun(p, takim) && String(p.ad || '').trim() === ad; });
+        if(sec) return sec;
+      }
+    }
+    var R = window._duranRastgele[takim] || (window._duranRastgele[takim] = {});
+    if(_duranUygun(R[tip], takim)) return R[tip];
+    var aday = liste.filter(function(p){ return _duranUygun(p, takim); });
+    if(!aday.length) return null;
+    // (2026-10-10-A) Otomatik: rastgele değil, sahadaki en uygun oyuncu (güç × mevki uygunluğu, bkz. duranUygunluk).
+    var puan = function(p){ var h = (typeof oyuncuHavuzKaydi === 'function') ? oyuncuHavuzKaydi(p.ad) : null;
+      return (h ? Number(h.guc) || 0 : (p.guc || 50)) * _duranMevkiKat(h ? h.mevki : ['KL','STP','OOS','SF'][_degSahaGrup(p)], tip) + Math.random() * 0.01; };
+    R[tip] = aday.sort(function(a, b){ return puan(b) - puan(a); })[0];
+    return R[tip];
+  }catch(e){ _sessiz(e, 'duranAtici', 'saha_oynanis'); return null; }
+}
+// Atıcı uzaktaysa (yarım sahayı yürümesin) topun birkaç metre gerisine alınır; yakındaysa yürüyerek gelir.
+function _aticiyiYaklastir(p, tip, x, z){
+  /* (2026-10-16-C, kullanıcı: "oyuncu duran topu kullanırken koşarak gitmek yerine aniden orada beliriyor"). KÖK SEBEP: topa
+     18 m'den uzak atıcı topun yanına IŞINLANIYORDU. Artık ışınlanma yok: atıcı topa koşar (depar), vuruş o topun başına
+     varınca yapılır (bkz. duran.hazir - atıcı 2,2 m'ye gelmeden sayılmaz). */
+  p._duranKos = 1;
+  return;
+  var d = Math.hypot(p.obj.position.x - x, p.obj.position.z - z);
+  if(d < 18) return;
+  var nx, nz;
+  if(tip === 'tac'){ nx = x - p.dir*2; nz = z - Math.sign(z || 1)*2.5; }
+  else if(tip === 'korner'){ nx = x - Math.sign(x || 1)*2.5; nz = z - Math.sign(z || 1)*2.5; }
+  else { nx = x - p.dir*3; nz = z; }                       // penaltı / serbest: topun arkasında
+  p.obj.position.set(nx, 0, nz); p.vel.set(0, 0, 0);
+  try{ p.golge.position.set(nx, 0.02, nz); }catch(e){self.__ds&&self.__ds(23528,e)}
+}
+function takimEnYakin(takim, hedef){
+  let best = null, bd = 1e9;
+  (takim === 0 ? teamA : teamB).forEach(p => {
+    if (p.gk || p.dis) return;
+    const d = p.obj.position.distanceTo(hedef);
+    if (d < bd){ bd = d; best = p; }
+  });
+  return best;
+}
+/* BARAJ KONTROLÜ (2026-10-12-B, onaylanan öneri 3). Rakip kaleye yakın serbest vuruş kazanınca ekranın üstünde
+   "Baraj 3 · 4 · 5" seçimi çıkar (son seçim hatırlanır) ve vuruş için ~3 sn geri sayım başlar. "Zıpla" (ya da Şut tuşu)
+   barajı zıplatır: zamanında zıplayan baraj üstten giden topu keser ama alttan sert vuruş altından geçer; zıplamayan baraj
+   alttan vuruşu keser, üstünden aşırtılan top geçer. Rakip (yapay zekâ) üstten / alttan / yandan falsolu vurur.
+   Kullanıcının serbest vuruşunda bilgisayarın barajı da rastgele zıplar.
+   KORNER VARYASYONLARI (onaylanan öneri 4). Kendi kornerimizde "Otomatik · Kısa · Ön direk · Arka direk": takım arkadaşları
+   seçime göre koşar (kısa: bir oyuncu kornerciye yaklaşır; ön/arka direk: üç oyuncu o bölgeye), Pas tuşu topu oraya gönderir. */
+function _barajKosul(){ try{ return !!(window._baraj && (duran ? (duran.tip === 'serbest' && duran.duvar) : (performance.now() - (window._baraj.atis || 0) < 1100))); }catch(e){ return false; } }
+function barajZipla(){
+  try{ const B = window._baraj; if (!B || !_barajKosul() || B.zipladi) return false;
+    B.zipladi = true; B.liste.forEach(function(q){ if (q && !q.dis) q._zipT = 0.62; }); try{ gurultu(0.04, 0.05, 300); }catch(e){} return true; }catch(e){ return false; }
+}
+function barajKisiSec(n){
+  try{ if (!duran || duran.tip !== 'serbest' || !duran.duvar) return;
+    AYAR.barajKisi = n; ayarKaydet();
+    duran.duvar.forEach(function(q){ q.duvarHedef = null; });
+    duran.duvar = duvarKur(duran.takim, n);
+    if (window._baraj) window._baraj.liste = duran.duvar || [];
+    _dsAnahtar = '';
+  }catch(e){ _sessiz(e, 'barajKisiSec', 'saha_oyun'); }
+}
+var KORNER_VAR = [['', 'Otomatik'], ['kisa', 'Kısa'], ['on', 'Ön direk'], ['arka', 'Arka direk']];
+function kornerVarSec(v){
+  try{ if (!duran || duran.tip !== 'korner') return; duran.kVar = v || ''; kornerRolleri(duran); _dsAnahtar = ''; }catch(e){ _sessiz(e, 'kornerVarSec', 'saha_oyun'); }
+}
+function kornerRolleri(D){
+  D._kRol = new Map();
+  if (!D.kVar || !D.alici) return;
+  const d = D.alici.dir, sz = Math.sign(D.nokta.z) || 1;
+  const ad = (D.takim === 0 ? teamA : teamB).filter(function(q){ return !q.gk && sahada(q) && q !== D.alici; });
+  if (D.kVar === 'kisa'){
+    const h = new THREE.Vector3(d * (HLX - 5.5), 0, sz * (HWZ - 6));
+    const q = ad.slice().sort(function(a, b){ return a.obj.position.distanceTo(h) - b.obj.position.distanceTo(h); })[0];
+    if (q) D._kRol.set(q, h);
+    return;
+  }
+  const H = D.kVar === 'on'
+    ? [[HLX - 3.4, sz * 2.3], [HLX - 6.2, sz * 0.6], [HLX - 10.5, -sz * 1.0]]
+    : [[HLX - 4.2, -sz * 3.8], [HLX - 7.2, -sz * 1.6], [HLX - 11, sz * 0.8]];
+  const kos = ad.slice().sort(function(a, b){ return (b.home.x - a.home.x) * d; }).slice(0, 3);
+  kos.forEach(function(q, i){ D._kRol.set(q, new THREE.Vector3(d * H[i][0], 0, H[i][1])); });
+}
+// Korneri seçilen varyasyona göre kullanır (insan Pas tuşuyla ya da yapay zekâ). Başarılıysa true.
+function kornerVaryasyonVur(p, takim, v){
+  try{
+    const D = duran; if (!D || !D._kRol || !D._kRol.size) kornerRolleri(D);
+    let alici = null, hedef = null;
+    D._kRol.forEach(function(h, q){ if (!alici){ alici = q; hedef = h; } });
+    if (!alici) return false;
+    const _np = nit(p, 'nPas', 1), sap = Math.max(0, 1.12 - _np) * 3.2 * (insanTakimi(takim) ? 0.15 : 1);   // (2026-10-25-E) kullanıcının seçtiği yere
+    if (v === 'kisa'){
+      const dd = alici.obj.position.clone().sub(ball.position).setY(0), u = dd.length(); dd.normalize();
+      const v0 = yerPasHizi(u, pasVarisHizi(u));
+      bVel.set(dd.x * v0, 0.4, dd.z * v0); bSpin = 0;
+    } else {
+      const h = hedef.clone(); h.x += (Math.random() - 0.5) * sap; h.z += (Math.random() - 0.5) * sap * 1.4;
+      const dd = h.sub(ball.position).setY(0), u = dd.length(); dd.normalize();
+      const L = lobHizi(u, 0.8 + u * 0.026);
+      bVel.set(dd.x * L.vh, L.vy, dd.z * L.vh);
+      bSpin = insanTakimi(takim) ? 0 : (Math.sign(D.nokta.z) || 1) * p.dir * (v === 'on' ? 0.5 : -0.4);   // (2026-10-25-E) kullanıcının seçtiği noktaya falsosuz
+    }
+    window._pasAlici = { p:alici, takim:takim, pasor:p, t:performance.now(), hedef:(v === 'kisa' ? alici.obj.position.clone() : hedef.clone()) };
+    if (insanTakimi(takim)){ if (takim === 0 && p === ctrl) ctrl = alici; else if (takim === 1 && p === ctrl2) ctrl2 = alici; }
+    p.cd = 0.3; p.tcd = 0.3; topKilit = 0.28;
+    sonPasOyuncu = p; sonPasTakim = takim; window._sonPasKonum = [p.obj.position.x, p.obj.position.z]; try{ oyPasDeneme(p); }catch(_op){} sonDokunan = takim; sonDokunanOyuncu = p; sonVurusTuru = 'pas';
+    try{ window._sonPasTur = v === 'kisa' ? null : 'havadan'; (takim === 0 ? istat.a : istat.b).pas++; window._sonPasBekle = { p:p, takim:takim }; }catch(e){}
+    try{ olayMesaj('', v === 'kisa' ? 'Kısa korner' : (v === 'on' ? 'Ön direğe orta' : 'Arka direğe orta'), 900); }catch(e){}
+    return true;
+  }catch(e){ _sessiz(e, 'kornerVaryasyonVur', 'saha_oynanis'); return false; }
+}
+/* DURAN TOP PANELİ DOKUNUŞ (2026-11-03-D, kullanıcı: "korner kullanma taktiğindeki butonlara tıklayınca çalışmıyor"). KÖK SEBEP: panel
+   pointer-events:none olan #hud'un içindeydi; dokunuş düğmeye hiç ulaşmıyordu (bkz. #dsPanel CSS). Düğmeler ayrıca seçimi pointerdown
+   anında yapar (dokunup kaydırınca 'click' oluşmasa da seçim olur). */
+var _dsAnahtar = '';
+function duranPanelGuncelle(){
+  try{
+    const el = document.getElementById('dsPanel'); if (!el) return;
+    let tur = '';
+    if (running && !bitti && !VAR.aktif && !window._sahaOdaKonuk && !window._sahaIzleModu){
+      if (duran && duran.tip === 'korner' && insanTakimi(duran.takim) && (duran.takim === 0 || mod === 'iki') && duran.alici) tur = 'korner';
+      else if (_barajKosul() && insanTakimi(window._baraj.takim)) tur = 'baraj';
+    }
+    const _antK = tur === 'korner' && antDrillMi() && window._sahaAntrenmanTur === 'korner';
+    const anahtar = tur + '|' + (duran && duran.kVar || '') + '|' + (_antK ? ((duran.nokta.z > 0 ? 'R' : 'L') + (duran.alici && duran.alici.ad)) : '') + '|' + (AYAR.barajKisi || 4) + '|' + (duran ? 1 : 0) + '|' + (window._baraj && window._baraj.zipladi ? 1 : 0);
+    if (anahtar !== _dsAnahtar){
+      _dsAnahtar = anahtar;
+      if (!tur){ el.className = ''; el.innerHTML = ''; }
+      else if (tur === 'korner'){
+        el.innerHTML = '<span>Korner</span>' + KORNER_VAR.map(function(k){ return '<button type="button" class="' + ((duran.kVar || '') === k[0] ? 'on' : '') + '" onpointerdown="event.stopPropagation();event.preventDefault();kornerVarSec(\'' + k[0] + '\')">' + k[1] + '</button>'; }).join('')
+          + (_antK ? '<button type="button" onpointerdown="event.stopPropagation();event.preventDefault();antKornerKose()">⇆ ' + (duran.nokta.z * (duran.alici.dir || 1) > 0 ? 'Sağ' : 'Sol') + ' köşe</button>'
+            + '<button type="button" onpointerdown="event.stopPropagation();event.preventDefault();antKornerAtici()">⇄ ' + esc(String(duran.alici.ad || 'Atıcı').split(/\s+/).pop()) + '</button>' : '');
+        el.className = 'on';
+      } else {
+        const n = (window._baraj.liste || []).length || AYAR.barajKisi || 4;
+        el.innerHTML = (duran ? '<span>Baraj</span>' + [3, 4, 5].map(function(k){ return '<button type="button" class="' + (n === k ? 'on' : '') + '" onpointerdown="event.stopPropagation();event.preventDefault();barajKisiSec(' + k + ')">' + k + '</button>'; }).join('') + '<b id="dsSay"></b>' : '')
+          + '<button type="button" class="ds-zip" onpointerdown="event.stopPropagation();event.preventDefault();barajZipla()">' + (window._baraj.zipladi ? 'Zıpladı' : '⤒ Zıpla') + '</button>';
+        el.className = 'on';
+      }
+    }
+    if (tur === 'baraj' && duran){ const sy = document.getElementById('dsSay'); if (sy){ const k = Math.max(0, Math.min(3, Math.ceil(BARAJ_BEKLE - (duran.hazir || 0)))); const t = k ? String(k) : '!'; if (sy.textContent !== t) sy.textContent = t; } }
+  }catch(e){ _sessiz(e, 'duranPanelGuncelle', 'saha_oyun'); }
+}
+var BARAJ_BEKLE = 3.2;
+// Oyunun top fiziğiyle (yerçekimi + hava sürtünmesi): x mesafesindeki yükseklik.
+function _ucusY(vh, vy, X){
+  let x = 0, y = R_BALL, vx = vh, vv = vy; const dt = 1/120;
+  for (let i = 0; i < 900; i++){ vv -= TOP_G*dt; const va = Math.hypot(vx, vv), kd = Math.max(0, 1 - HAVA_SURT*va*dt); vx *= kd; vv *= kd;
+    const nx = x + vx*dt, ny = y + vv*dt; if (nx >= X){ return y + (ny - y) * (X - x) / Math.max(1e-6, nx - x); } x = nx; y = ny; if (y < 0) return -1; }
+  return -1;
+}
+// Barajın (W m) üstünden Yw yükseklikte geçip kale çizgisine (D m) ~Yg yükseklikte inen vuruş.
+function barajUstuVurus(W, Yw, D, Yg){
+  let best = { vh:20, vy:8 }, bh = 1e9;
+  for (let vh = 14; vh <= 30; vh += 1){
+    let lo = 0, hi = 25;
+    for (let k = 0; k < 18; k++){ const m = (lo + hi) / 2; if (_ucusY(vh, m, W) < Yw) lo = m; else hi = m; }
+    const vy = (lo + hi) / 2, yg = _ucusY(vh, vy, D), h = yg < 0 ? 99 : Math.abs(yg - Yg);
+    if (h < bh){ bh = h; best = { vh:vh, vy:vy }; }
+  }
+  return best;
+}
+// Yapay zekâ korner varyasyonu: koşucular yerine varmadan (en çok 7 sn) korner kullanılmaz.
+function _kornerHazir(){ try{ if (!duran || duran.tip !== 'korner' || !duran._kRol || !duran._kRol.size || duran.omur > 7) return true; let ok = true; duran._kRol.forEach(function(h, q){ if (q.obj.position.distanceTo(h) > 3) ok = false; }); return ok; }catch(e){ return true; } }
+function duvarKur(takim, kisi){
+  const sav = takim === 0 ? 1 : 0;
+  const alici = takim === 0 ? teamA[1] : teamB[1];
+  const d = alici ? alici.dir : 1;
+  const golMerkez = new THREE.Vector3(d*HLX, 0, 0);
+  if (ball.position.distanceTo(golMerkez) > 30) return null;
+  const yonG = golMerkez.clone().sub(ball.position).setY(0).normalize();
+  // KULLANICI TALEBI: Baraj toptan 7 metre uzakta ve 4 kisilik (onceden 9.15 m, 3 kisi).
+  const BARAJ_MESAFE = 7, BARAJ_KISI = Math.max(2, Math.min(6, kisi || (insanTakimi(sav) && AYAR.barajKisi) || 4));
+  const taban = ball.position.clone().add(yonG.clone().multiplyScalar(BARAJ_MESAFE));
+  const yanal = new THREE.Vector3(-yonG.z, 0, yonG.x);
+  const adaylar = (sav === 0 ? teamA : teamB).filter(p => !p.gk && sahada(p))
+    .sort((a,b) => a.obj.position.distanceTo(taban) - b.obj.position.distanceTo(taban)).slice(0,BARAJ_KISI);
+  adaylar.forEach((p, i) => {
+    // Kisi sayisina gore ortalanir: 4 kiside -1.5 .. +1.5 omuz omuza (0.8 m aralik).
+    p.duvarHedef = taban.clone().add(yanal.clone().multiplyScalar((i-(BARAJ_KISI-1)/2)*0.8));
+    p.duvarHedef.y = 0;
+    /* (2026-10-18-E, kullanıcı: "serbest vuruşlara oyuncu barajı eklenmeli") KÖK SEBEP: baraj kuruluyordu ama oyuncular yerlerine
+       YÜRÜYEREK gidiyordu; kullanıcı Şut'a erken bastığında baraj henüz dizilmemiş oluyor, çoğu vuruşta hiç görünmüyordu. Artık
+       baraj vuruş verildiği an yerinde dizilir, topa döner. */
+    try{ p.obj.position.x = p.duvarHedef.x; p.obj.position.z = p.duvarHedef.z; if (p.vel) p.vel.set(0, 0, 0);
+         p.obj.rotation.y = Math.atan2(ball.position.x - p.duvarHedef.x, ball.position.z - p.duvarHedef.z); }catch(_e){}
+  });
+  return adaylar;
+}
+/* TOP TOPLAYICILAR (2026-11-10-D, kullanıcı: "top dışarı çıktığı zaman sistem topu hızlı bir şekilde konumlandırıyor, o esnada oyuncu konumlarında
+   tutarsızlık oluşuyor; top dışarı çıktığında top toplayıcı topu ilgili oyuncuya versin"). KÖK SEBEP: taç, korner ve kale vuruşunda top çıktığı
+   karede duran top noktasına IŞINLANIYORDU; oyuncular ise bulundukları yerden oraya yürüyordu - top bir anda başka yerde beliriyor, oyuncular
+   ekranda olmayan bir topa doğru dönüyordu. ŞİMDİ: çıkan top yoluna devam edip çizginin dışında yuvarlanarak durur (gerçek maçtaki gibi
+   oyun yeni topla sürer). Sahanın kenarında ve kale arkalarında duran top toplayıcılardan duran top noktasına en yakın olanı elindeki topu
+   tutar, oyuncu noktaya yaklaşınca (ya da en geç ~3 sn sonra) topu ona atar; top noktaya varınca duran top kullanılabilir. Oyunun kuralı ve
+   oyuncuların hedefi değişmez (top mantıkta hep duran top noktasındadır); yalnızca o ara görsel olarak top toplayıcının elinden gelir.
+   Online rakip cihaz ve canlı izleyici aynı atışı görür. Antrenman, penaltı atışları, serbest vuruş ve penaltıda yoktur (top zaten sahada). */
+var TT = { kur:false, liste:[], aktif:null, top:null, terk:null, terkV:null, terkT:0 };
+function _ttKur(){
+  if(TT.kur) return; TT.kur = true;
+  try{
+    var yel = new THREE.MeshLambertMaterial({ color:0xf28c28 }), sort = new THREE.MeshLambertMaterial({ color:0x1d2733 }),
+        ten = new THREE.MeshLambertMaterial({ color:0xc99d72 }), sac = new THREE.MeshLambertMaterial({ color:0x2a1d14 });
+    var bacakG = new THREE.BoxGeometry(0.13, 0.72, 0.15), govdeG = new THREE.BoxGeometry(0.42, 0.55, 0.24), kolG = new THREE.BoxGeometry(0.1, 0.55, 0.11),
+        basG = new THREE.SphereGeometry(0.13, 10, 8), sacG = new THREE.SphereGeometry(0.135, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+    var yer = [], S = SAHA_YAN;
+    [-1, 1].forEach(function(sz){ (sz === S ? [-45, -29, 29, 45] : [-45, -23, 0, 23, 45]).forEach(function(x){ yer.push([x, sz * (HWZ + 1.75)]); }); });
+    [-1, 1].forEach(function(sx){ [-1, 1].forEach(function(k){ yer.push([sx * (HLX + 2.3), k * (GOAL_HW + 4.3)]); yer.push([sx * (HLX + 2.3), k * (HWZ - 5)]); }); });
+    yer.forEach(function(Y){
+      var g = new THREE.Group();
+      [-1, 1].forEach(function(k){ var b = new THREE.Mesh(bacakG, sort); b.position.set(k * 0.09, 0.36, 0); g.add(b); });
+      var gv = new THREE.Mesh(govdeG, yel); gv.position.y = 0.99; g.add(gv);
+      var bas = new THREE.Mesh(basG, ten); bas.position.y = 1.39; g.add(bas);
+      var sc = new THREE.Mesh(sacG, sac); sc.position.y = 1.4; g.add(sc);
+      var kol = [-1, 1].map(function(k){ var o = new THREE.Object3D(); o.position.set(k * 0.27, 1.22, 0); var m = new THREE.Mesh(kolG, yel); m.position.y = -0.26; o.add(m); g.add(o); return o; });
+      var ry = Math.abs(Y[0]) > HLX ? Math.atan2(-Y[0], 0) : Math.atan2(0, -Y[1]);   // sahaya dönük
+      g.position.set(Y[0], 0, Y[1]); g.rotation.y = ry; scene.add(g);
+      TT.liste.push({ g:g, kol:kol, x:Y[0], z:Y[1], ry0:ry, ry:ry, kolA:0 });
+    });
+    TT.top = ball.clone(); TT.top.visible = false; scene.add(TT.top);
+    TT.terk = ball.clone(); TT.terk.visible = false; scene.add(TT.terk); TT.terkV = new THREE.Vector3();
+  }catch(e){ _sessiz(e, '_ttKur', 'saha_grafik'); }
+}
+/* TOP TOPLAYICI = GERÇEK İNSAN MODELİ (2026-11-11, kullanıcı: "taraftarları da gerçek insan modelleri kullanarak tasarla, top toplayıcılar
+   dahil, fakat düşük cihazlar için önlem al"). Top toplayıcılar sahadaki oyuncuların insan modelinden üç pozda (ayakta bekler / topu göğüs
+   hizasında tutar / başının üstünden atar) pişirilir ve tek seferlik geometriler örnekli (InstancedMesh) çizilir: 16 kişi için toplam 12 çizim
+   çağrısı, karede iskelet hesabı yok. Turuncu yelek (forma), koyu eşofman. Zayıf cihazda daha sade pişirilir (kişi başı ~350 üçgen); model
+   inmeden önce basit figürler durur, model hazır olunca yerini alır. */
+var TT_POZ = [
+  { kolSol:[0.16,-1,0.12], onKolSol:[-0.25,-0.75,0.55], kolSag:[-0.16,-1,0.12], onKolSag:[0.25,-0.75,0.55] },          // ayakta, eller önde
+  { kolSol:[0.2,-0.55,0.8], onKolSol:[-0.45,0.25,0.85], kolSag:[-0.2,-0.55,0.8], onKolSag:[0.45,0.25,0.85] },            // top elde, göğüs hizası
+  { kolSol:[0.25,1,-0.15], onKolSol:[-0.2,1,-0.25], kolSag:[-0.25,1,-0.15], onKolSag:[0.2,1,-0.25] }                     // başın üstünden atış
+];
+function _ttModeleGecir(){
+  try{
+    if(TT.insan || !TT.kur || !TT.liste.length) return;
+    var R0 = window._sahaModeller || {}; if(!(R0.hafif || R0.detayli)) return;
+    var iz = (window.SAHA_COK_ZAYIF || window.SAHA_HAFIF_CIHAZ || !_sahaGuclu()) ? 0.12 : 0.06;
+    var G = TT_POZ.map(function(P){ return _tfModelPisir(0, iz, P); });
+    if(G.some(function(g){ return !g || !g.forma; })){ TT._dene = (TT._dene || 0) + 1; if(TT._dene > 3) TT.insan = 'yok'; return; }
+    var MAT = { forma:new THREE.MeshLambertMaterial({ color:0xf28c28 }), pant:new THREE.MeshLambertMaterial({ color:0x1d2733 }), ten:new THREE.MeshLambertMaterial({ color:0xffffff }), sac:new THREE.MeshLambertMaterial({ color:0xffffff }) };
+    var TEN = [0xe0b48e, 0xc99d72, 0xb07d55, 0x8a5a3c, 0xd9a878], SAC = [0x1a1512, 0x2a1d14, 0x3b2716, 0x5a3a1f, 0x141414], n = TT.liste.length;
+    var _bz = new THREE.Color(0xffffff);
+    TT.ip = G.map(function(g){ var o = {}; ['forma','pant','ten','sac'].forEach(function(k){ var m = new THREE.InstancedMesh(g[k], MAT[k], n); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false;
+      if(k === 'ten' || k === 'sac') for(var _c = 0; _c < n; _c++) m.setColorAt(_c, _bz);   // renk dizisi baştan (gölgelendirici sabit kalsın)
+      m.count = 0; scene.add(m); o[k] = m; }); return o; });
+    TT.liste.forEach(function(b, i){ b.tenC = new THREE.Color(TEN[i % TEN.length]); b.sacC = new THREE.Color(SAC[(i * 3) % SAC.length]); b.g.visible = false; b.poz = -1; });
+    TT.insan = true; TT._ipKir = true;
+  }catch(e){ TT.insan = 'yok'; _sessiz(e, '_ttModeleGecir', 'saha_grafik'); }
+}
+// Örnekli top toplayıcıları pozlarına göre yazar (yalnızca poz ya da yön değişince).
+function _ttInsanYaz(){
+  var say = [0, 0, 0], m4 = TT._m4 || (TT._m4 = new THREE.Matrix4()), q = TT._q || (TT._q = new THREE.Quaternion()), ax = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3(0.84, 0.84, 0.84);
+  var gor = TT._g !== false;
+  TT.liste.forEach(function(b){ if(!gor) return; var pz = b.poz < 0 ? 0 : b.poz, i = say[pz]++, P = TT.ip[pz];
+    q.setFromAxisAngle(ax, b.ry); v.set(b.x, 0, b.z); m4.compose(v, q, sc);
+    ['forma','pant','ten','sac'].forEach(function(k){ P[k].setMatrixAt(i, m4); });
+    P.ten.setColorAt(i, b.tenC); P.sac.setColorAt(i, b.sacC); });
+  TT.ip.forEach(function(P, pz){ ['forma','pant','ten','sac'].forEach(function(k){ var m = P[k]; m.count = say[pz]; m.instanceMatrix.needsUpdate = true; if(m.instanceColor) m.instanceColor.needsUpdate = true; }); });
+}
+function _ttEnYakin(x, z){ var en = -1, ed = 1e9; TT.liste.forEach(function(b, i){ var d = Math.hypot(b.x - x, b.z - z); if(d < ed){ ed = d; en = i; } }); return en; }
+function _ttGizleTop(v){ try{ ball.visible = !v; topGolge.visible = !v; }catch(e){} }
+// o: { b, x, z, tip, cx, cy, cz, vx, vy, vz } - yetkili cihazda (yerel=true) duran topa bağlıdır.
+function _ttBasla(o, yerel){
+  try{
+    _ttKur(); if(!TT.liste.length) return null;
+    if(TT.aktif) _ttBitir();
+    var b = TT.liste[o.b != null ? o.b : _ttEnYakin(o.x, o.z)]; if(!b) return null;
+    var A = { o:o, b:b, t:0, faz:'tut', u:0, at:0, yerel:!!yerel, d:yerel ? duran : null, bas:new THREE.Vector3(), son:new THREE.Vector3(o.x, o.h || R_BALL, o.z) };
+    TT.aktif = A; _ttGizleTop(true);
+    // çıkan top yoluna devam eder
+    if(o.cx != null){ TT.terk.position.set(o.cx, Math.max(R_BALL, o.cy || R_BALL), o.cz); TT.terkV.set(o.vx || 0, o.vy || 0, o.vz || 0); if(TT.terkV.length() < 2) TT.terkV.multiplyScalar(2 / Math.max(0.01, TT.terkV.length())); TT.terk.visible = true; TT.terkT = 0; }
+    TT.top.visible = true; _ttElde(b);
+    return A;
+  }catch(e){ _sessiz(e, '_ttBasla', 'saha_oyun'); _ttGizleTop(false); TT.aktif = null; return null; }
+}
+function _ttElde(b){ var s = Math.sin(b.ry), c = Math.cos(b.ry), ins = TT.insan === true; TT.top.position.set(b.x + s * (ins ? 0.36 : 0.3), ins ? 1.18 : 1.02, b.z + c * (ins ? 0.36 : 0.3)); }
+function _ttAt(u){
+  var A = TT.aktif; if(!A || A.faz !== 'tut') return;
+  A.faz = 'uc'; A.at = A.t; A.u = u; A.bas.copy(TT.top.position);
+  if(A.yerel){ try{ _odaOlay({ k:'tta', u:Math.round(u * 1000), h:A.son.y }); }catch(e){} _ttYay({ faz:'uc', u:Math.round(u * 1000), h:A.son.y }); }
+}
+function _ttBitir(){
+  var A = TT.aktif; TT.aktif = null;
+  try{ TT.top.visible = false; }catch(e){}
+  _ttGizleTop(false);
+  try{ if(A && A.d && A.d.teslim === A) A.d.teslim = null; }catch(e){}
+}
+function _ttYay(v){
+  try{ var fk = window._sahaAktifFikstur; if(fk && fbHazir && fbDb && !window._sahaIzleModu) fbDb.ref(_yayinKok(fk.ligId, fk.matchId) + '/topTeslim').set(v ? Object.assign({ ts:_srvT() }, TT.aktif ? TT.aktif.o : {}, v) : null).catch(function(){}); }catch(e){}
+}
+// Her adım: yetkili cihazda update() içinden (oyun zamanıyla), konuk/izleyicide çizim döngüsünden.
+function _ttAdim(dt){
+  try{
+    // çıkan top: yuvarlanır, panolara çarpıp durur, bir süre sonra kaybolur
+    if(TT.terk && TT.terk.visible){
+      var P = TT.terk.position, V = TT.terkV; TT.terkT += dt;
+      V.y -= 9.8 * dt; P.addScaledVector(V, dt);
+      if(P.y < R_BALL){ P.y = R_BALL; if(V.y < 0) V.y *= -0.42; V.x *= 0.86; V.z *= 0.86; if(Math.abs(V.y) < 0.6) V.y = 0; }
+      if(P.y <= R_BALL + 0.01){ var f = Math.max(0, 1 - 1.6 * dt); V.x *= f; V.z *= f; }
+      if(Math.abs(P.z) > HWZ + 2.15){ P.z = Math.sign(P.z) * (HWZ + 2.15); V.z *= -0.3; }
+      if(Math.abs(P.x) > HLX + 3.15){ P.x = Math.sign(P.x) * (HLX + 3.15); V.x *= -0.3; }
+      // sahanın içine geri yuvarlanmasın
+      if(Math.abs(P.z) < HWZ + 0.3 && Math.abs(P.x) < HLX + 0.3){ if(Math.abs(P.x) > HLX - 0.5) { P.x = Math.sign(P.x) * (HLX + 0.3); V.x = 0; } else { P.z = Math.sign(P.z || 1) * (HWZ + 0.3); V.z = 0; } }
+      TT.terk.rotation.x += V.z * dt / R_BALL; TT.terk.rotation.z -= V.x * dt / R_BALL;
+      if(TT.terkT > 7) TT.terk.visible = false;
+    }
+    TT.liste.forEach(function(b){
+      var hedefRy = b.ry0, kolH = 0, A = TT.aktif;
+      if(A && A.b === b){ hedefRy = Math.atan2(A.son.x - b.x, A.son.z - b.z); kolH = A.faz === 'uc' ? (A.t - A.at < 0.22 ? 2.9 : -0.6) : 1.25; }
+      var fr = hedefRy - b.ry; while(fr > Math.PI) fr -= Math.PI * 2; while(fr < -Math.PI) fr += Math.PI * 2;
+      var _ry0 = b.ry; b.ry += fr * Math.min(1, dt * 6); b.g.rotation.y = b.ry;
+      b.kolA += (kolH - b.kolA) * Math.min(1, dt * 10); b.kol.forEach(function(k){ k.rotation.x = -b.kolA; });
+      if(TT.insan === true){ var _pz = kolH > 2 ? 2 : (kolH > 1 ? 1 : 0); if(_pz !== b.poz || Math.abs(_ry0 - b.ry) > 0.002){ b.poz = _pz; TT._ipKir = true; } }
+    });
+    if(!TT.insan && (!TT._mT || performance.now() - TT._mT > 2000)){ TT._mT = performance.now(); _ttModeleGecir(); }
+    if(TT.insan === true && TT._ipKir){ TT._ipKir = false; _ttInsanYaz(); }
+    var A = TT.aktif; if(!A) return;
+    A.t += dt;
+    if(A.yerel && (!duran || duran !== A.d)){ _ttBitir(); return; }     // duran top iptal oldu (gol, VAR, maç sonu)
+    if(A.faz === 'tut'){
+      _ttElde(A.b);
+      if(A.yerel){
+        var al = A.d.alici, ad = al && al.obj ? Math.hypot(al.obj.position.x - A.o.x, al.obj.position.z - A.o.z) : 0;
+        if(A.t > 0.85 && (ad < 9 || A.t > 3.2)){
+          if(A.o.tip === 'tac') A.son.y = ad < 2.5 ? 1.9 : R_BALL;
+          var mesafe = A.son.distanceTo(TT.top.position); _ttAt(Math.max(0.45, Math.min(1.15, mesafe / 12)));
+        }
+      } else if(A.t > 5) _ttAt(0.7);                                          // atış bildirimi gelmediyse
+    } else {
+      var k = Math.min(1, (A.t - A.at) / A.u), yuk = Math.min(4.2, 0.8 + A.bas.distanceTo(A.son) * 0.13);
+      TT.top.position.lerpVectors(A.bas, A.son, k); TT.top.position.y += 4 * yuk * k * (1 - k);
+      TT.top.rotation.x += dt * 9;
+      if(k >= 1) _ttBitir();
+    }
+  }catch(e){ _sessiz(e, '_ttAdim', 'saha_oyun'); _ttBitir(); }
+}
+// Konuk cihaz / canlı izleyici: yetkili cihazdan gelen bildirim.
+function _ttUzak(o){
+  try{
+    if(!o){ if(TT.aktif) _ttBitir(); return; }
+    if(o.faz === 'uc'){ if(!TT.aktif) _ttBasla(o, false); var A = TT.aktif; if(A){ A.son.y = o.h != null ? o.h : A.son.y; _ttAt((o.u || 700) / 1000); } return; }
+    _ttBasla(o, false);
+  }catch(e){ _sessiz(e, '_ttUzak', 'saha_oyun'); }
+}
+function duranBaslat(tip, takim, x, z, sec){
+  sec = sec || {};
+  if (tip === 'penalti'){ try{ hakemIsaret('penalti', { x:x, z:z }); }catch(e){} }
+  // KAÇAN FIRSAT: şut auta çıktıysa (kale vuruşu ya da kalecinin dokunmadığı korner değil) tribün "ooo" der,
+  // spiker kaçan pozisyonu anlatır. Çıkış noktası top yerleştirilmeden önce alınır.
+  try{
+    if (tip === 'kale' && sonVurusTuru === 'sut' && sonDokunanOyuncu && sonDokunanOyuncu.team !== takim){
+      const _cz = Math.abs(ball.position.z), _cy = ball.position.y;
+      if (_cz < GOAL_HW + 9) spk('kacti', { p:sonDokunanOyuncu, yakin:(_cz < GOAL_HW + 2.5 && _cy < GOAL_H + 1.5), ust:(_cy >= GOAL_H && _cz < GOAL_HW + 1) });
+    }
+  }catch(e){self.__ds&&self.__ds(23691,e)}
+  var _ttO = null;
+  try{ if ((tip === 'tac' || tip === 'korner' || tip === 'kale') && mod !== 'antrenman' && !PEN.aktif && !window._sahaOdaKonuk && !window._sahaIzleModu){
+    _ttKur(); _ttO = { b:_ttEnYakin(x, z), x:x, z:z, h:R_BALL, tip:tip, cx:+ball.position.x.toFixed(2), cy:+ball.position.y.toFixed(2), cz:+ball.position.z.toFixed(2),
+      vx:+(bVel.x * 0.7).toFixed(2), vy:+(bVel.y * 0.5).toFixed(2), vz:+(bVel.z * 0.7).toFixed(2) }; } }catch(e){ _ttO = null; }
+  ball.position.set(x, R_BALL, z); bVel.set(0,0,0);
+  sonDokunan = takim; sonDokunanOyuncu = null; sonVurusTuru = '';
+  ofsaytTemizle(); avantaj = null; duranSonrasi = null;
+  // Avantajdan kalan kart: oyun ilk durduğunda gösterilir.
+  bekleyenKartlariGoster();
+  let alici = (tip === 'kale') ? (takim === 0 ? teamA : teamB)[0] : (duranAtici(tip, takim) || takimEnYakin(takim, ball.position));
+  // (2026-10-16-C) Atıcı artık topa koşarak geldiği için TAÇ'ı (gerçekte de olduğu gibi) en yakın oyuncu atar; seçili taççı
+  // sahanın öbür ucundaysa topa yarım saha koşmasın. Korner / serbest vuruş / penaltıda seçili atıcı korunur.
+  if (alici && tip === 'tac' && alici.obj.position.distanceTo(ball.position) > 22){ const _ey = takimEnYakin(takim, ball.position); if (_ey) alici = _ey; }
+  try{ if (alici && tip !== 'kale') _aticiyiYaklastir(alici, tip, x, z); }catch(e){self.__ds&&self.__ds(23701,e)}
+  // dolayli: ENDİREKT serbest vuruş (ofsayt, geri pas) - kaleye doğrudan atılan top gol olmaz.
+  try{ if(tip !== 'korner' && tip !== 'tac') window._canliOlay = { k:(tip === 'kale' ? 'goalkick' : (tip === 'serbest' ? 'freekick' : (tip === 'penalti' ? 'penalty' : tip))), t:takim, p:String((alici && alici.ad) || '').slice(0, 40), ts:Date.now() }; }catch(_c){}   // (2026-10-18-J) bkz. CANLI OLAY ŞERİDİ
+  duran = { tip, takim, alici, bekle:1.0, hazir:0, omur:0, duvar:null, dolayli:!!sec.dolayli,
+            nokta:{ x:x, z:z } };
+  if (_ttO){ const _tA = _ttBasla(_ttO, true); if (_tA){ duran.teslim = _tA; try{ _odaOlay(Object.assign({ k:'tt' }, _ttO)); }catch(e){} _ttYay({ faz:'tut' }); } }
+  try{ if (tip === 'tac' || tip === 'kale') spk(tip, { takim:takim, p:alici }); }catch(e){self.__ds&&self.__ds(23706,e)}
+  try{ if (tip === 'serbest' && alici){ const _ku = Math.hypot(x - alici.dir*HLX, z); spk('serbestOnce', { takim:takim, p:alici, uzak:_ku, dolayli:!!sec.dolayli }); }
+       if (tip === 'penalti' && alici) spk('penaltiOnce', { takim:takim, p:alici });
+       if (tip === 'korner' && alici) spk('kornerOnce', { takim:takim, p:alici }); }catch(e){self.__ds&&self.__ds(23709,e)}   // taç atıcısı bu noktaya bağlıdır (bkz. duran top bloğu)
+  if (tip === 'serbest') duran.duvar = duvarKur(takim);
+  window._baraj = (tip === 'serbest' && duran.duvar && duran.duvar.length) ? { liste:duran.duvar, takim:1 - takim, zipladi:false, atis:0 } : null;
+  if (tip === 'korner'){ duran.kVar = ''; if (!insanTakimi(takim)){ const r = Math.random(); duran.kVar = r < 0.2 ? 'kisa' : (r < 0.55 ? 'on' : (r < 0.85 ? 'arka' : '')); } kornerRolleri(duran); }
+  // KALE VURUŞU (Kural 16): Top vurulana kadar rakipler ceza sahasının DIŞINDA olmalı.
+  // Önceden rakip forvetler ceza sahasında bekleyip kalecinin vuruşunu kesebiliyordu.
+  if (tip === 'kale'){
+    const s = Math.sign(x) || 1;
+    const icerde = (takim === 0 ? teamB : teamA).filter(pp => !pp.gk && sahada(pp)
+      && pp.obj.position.x*s > HLX-17.5 && Math.abs(pp.obj.position.z) < 21);
+    icerde.forEach(pp => {
+      pp.duvarHedef = new THREE.Vector3(s*(HLX-18.5), 0, Math.max(-HWZ+2, Math.min(HWZ-2, pp.obj.position.z)));
+    });
+    if (icerde.length) duran.duvar = icerde;
+  }
+  // PENALTI (kullanici: "ceza sahasinda yalnızca kaleci ve atici olmali"):
+  // Onceden penaltida da BARAJ kuruluyordu - penaltida baraj olmaz. Atici ve iki kaleci
+  // disindaki herkes ceza sahasinin DISINA, penalti noktasinin arkasina dizilir.
+  // Ceza sahasi kale cizgisinden 16.5 m; oyuncular 21 m cizgisinde, yan yana 3.2 m aralikla.
+  // Mevcut "duvarHedef" mekanizmasi kullanildi: bu listedeki oyuncular hedef noktaya
+  // yurur ve vurus yapilana kadar orada kalir (bkz. aiHedef icindeki duvarHedef kontrolu).
+  if (tip === 'penalti'){
+    const yon = Math.sign(x) || 1;
+    const disari = players.filter(pp => !pp.gk && !pp.dis && pp !== alici);
+    const n = disari.length;
+    disari.forEach((pp, i) => {
+      const z = Math.max(-HWZ+2, Math.min(HWZ-2, (i - (n-1)/2) * 3.2));
+      pp.duvarHedef = new THREE.Vector3(yon*(HLX-21), 0, z);
+    });
+    duran.duvar = disari;
+  }
+  if (alici){ alici.cd = 0; alici.tcd = 0; alici._vsBekle = 0; alici._vsSure = 0; }
+  // (2026-10-24-G, kullanıcı: "seçilen oyuncu doğrudan topun arkasında olsun") Penaltıda atıcı duruş noktasına (topun tam arkası) yerleşir.
+  if (tip === 'penalti' && alici){ try{ const _nd = duranNisanYon(alici, true); alici.obj.position.set(x - _nd.x * 0.75, 0, z - _nd.z * 0.75); alici.vel.set(0, 0, 0); if(alici.golge) alici.golge.position.set(alici.obj.position.x, 0.02, alici.obj.position.z); alici._duranKos = 0; }catch(e){ _sessiz(e, 'penaltiAtici', 'saha_oynanis'); } }
+  if (takim === 0 && alici) ctrl = alici;
+  if (takim === 1 && alici && mod === 'iki') ctrl2 = alici;
+  if (tip === 'penalti'){ try{ const _gkS = (takim === 0 ? teamB : teamA).find(function(q){ return q.gk && !q.dis; });   // (2026-10-18-D) savunan kullanıcı kaleciyi yönetir
+    if (_gkS){ _gkS._penSecim = null; _gkS._penHedef = null; if (_gkS.team === 0) ctrl = _gkS; else if (insanTakimi(1)) ctrl2 = _gkS;
+      /* (2026-10-24-Y, kullanıcı: "penaltı kurtarışında kaleci kalenin ortasında topa dönük düz durmalı") Kaleci kale çizgisinin
+         tam ortasına konur, topa döner; dalış/kayma durumu sıfırlanır. */
+      const _kx = -_gkS.dir * (HLX - 0.4);
+      _gkS.obj.position.set(_kx, 0, 0); _gkS.vel.set(0, 0, 0); _gkS.dalisT = 0; _gkS.dalis = null; _gkS.kayma = 0;
+      _gkS.obj.rotation.x = 0; _gkS.obj.rotation.z = 0; _gkS.obj.rotation.y = Math.atan2(x - _kx, z - 0);
+      if (_gkS.golge) _gkS.golge.position.set(_kx, 0.02, 0); } }catch(e){} }
+  olayMesaj('', (duran.dolayli ? 'Endirekt serbest vuruş' : ETIKET[tip]) + (takim === 0 ? ' — sende' : ''), 1300);
+  try{ degisimKuyruguIsle(); }catch(e){self.__ds&&self.__ds(23746,e)}      // top oyun dışında: sıradaki değişiklikler yapılır
+}
+/* TAÇ ATIŞI HAREKETİ (2026-10-06-K, kullanıcı: "taç atışında oyuncunun eli atış gerçekleşene kadar sürekli ileri geri
+   gidiyor; yalnızca atış yapılınca bir kez geri, sonra ileri gitsin, top o sırada oyuna girsin").
+   KÖK SEBEP: atıcı noktaya her yeniden yaklaştığında (yön ararken kıpırdayınca) taç klibinin TAMAMI baştan oynuyordu.
+   ŞİMDİ: bekleme sırasında klip kolların başın üstünde olduğu karede DONDURULUR; atış komutunda klip oradan devam eder
+   (kollar geri, sonra ileri) ve top, kollar öne gelirken elden çıkar. Hafif modelde aynı hareket kemik dönüşüyle. */
+var TAC_TUT_KESIR = 0.25, TAC_BIRAK_KESIR = 0.55;
+function _tacKlipTut(ud){
+  try{
+    var e = ud && ud.anim && ud.anim.tek && ud.anim.tek.tac; if(!e) return;
+    modelTekSefer(ud, 'tac', 0.9);
+    e.time = e.getClip().duration * TAC_TUT_KESIR; e.paused = true;
+    ud.anim.tekBitis = performance.now() + 65000;          // atış en geç 60 sn'de yapılır
+    ud._tacTut = true; window._tacTutUd = ud;
+  }catch(e){ _sessiz(e, '_tacKlipTut', 'saha_oynanis'); }
+}
+function _tacKlipBirak(ud){
+  try{
+    if(!ud || ud._tacAtiliyor) return;
+    var e = ud.anim && ud.anim.tek && ud.anim.tek.tac;
+    if(ud._tacTut && e){ e.paused = false; e.stop(); ud.anim.tekBitis = 0; }
+    ud._tacTut = false;
+  }catch(e){ _sessiz(e, '_tacKlipBirak', 'saha_oynanis'); }
+}
+function tacAtisBaslat(){
+  if(!duran || duran.tip !== 'tac' || duran._atis || duran.teslim) return;
+  var p = duran.alici;
+  if(degisimSuruyor() || !p || !p.obj){ duranCalistir(); return; }
+  var ud = p.obj.userData, gec = 380, dd = duran;
+  duran._atis = performance.now();
+  var e = ud.hazirModel && ud.anim && ud.anim.tek && ud.anim.tek.tac;
+  if(e){
+    if(!ud._tacTut) _tacKlipTut(ud);
+    var D = e.getClip().duration, hiz = 0.9;
+    e.paused = false; ud._tacAtiliyor = true;
+    ud.anim.tekBitis = performance.now() + D * (1 - TAC_TUT_KESIR) / hiz * 1000 + 60;
+    gec = Math.max(220, Math.min(800, D * (TAC_BIRAK_KESIR - TAC_TUT_KESIR) / hiz * 1000));
+    setTimeout(function(){ ud._tacAtiliyor = false; ud._tacTut = false; if(window._tacTutUd === ud) window._tacTutUd = null; }, gec + 50);
+  } else ud.tacAtis = performance.now();
+  setTimeout(function(){ try{ if(duran === dd) duranCalistir(); }catch(x){ _sessiz(x, 'tacAtisBaslat:birak', 'saha_oynanis'); } }, gec);
+}
+function duranCalistir(){
+  if (degisimSuruyor()){ mesaj('', 'Oyuncu değişikliği sürüyor', 900); return; }
+  if (duran && duran.teslim) return;                                 // top toplayıcının topu henüz gelmedi
+  if (!duran || !duran.alici){ duran = null; return; }
+  const p = duran.alici, tip = duran.tip;
+  const kaleUzak = p.obj.position.distanceTo(new THREE.Vector3(p.dir*HLX, 0, 0));
+  if (tip === 'kale'){
+    // (2026-10-06-F) Kale vuruşu bir takım arkadaşına (tercihen ileride ve boşta) havadan atılır.
+    if (!havaPasi(p, duran.takim, { min:18, max:62, ideal:40 })) bVel.set(p.dir*26, 7.5, (Math.random()-0.5)*10);
+    ofsaytTemizle();
+  } else if (tip === 'korner' && (function(){ const _hk = duranHedefHesapla(p); if (!_hk || _hk.kale) return false;   // (2026-10-18-D) kullanıcının seçtiği orta noktası
+      /* (2026-10-24-G, kullanıcı: "top yön çubuğu ile nereye odaklandıysa oraya gitmeli") eskiden hedef, 7 m içindeki bir takım
+         arkadaşına doğru yarım yarıya çekiliyordu; top nişanın tam üstüne iner. */
+      const tx = _hk.x, tz = _hk.z;
+      const dv = new THREE.Vector3(tx - ball.position.x, 0, tz - ball.position.z), u = dv.length(); dv.normalize();
+      const L = lobHizi(u, 0.75 + u * 0.025); bVel.set(dv.x * L.vh, L.vy, dv.z * L.vh); ofsaytTemizle(); return true; })()){
+    // (kullanıcı ortası yukarıda uygulandı)
+  } else if (tip === 'korner' && duran.kVar && kornerVaryasyonVur(p, duran.takim, duran.kVar)){
+    ofsaytTemizle();
+  } else if (tip === 'korner'){
+    // Orta isabeti pas becerisine bağlı (2026-09-27-G): iyi ortacı topu penaltı noktası
+    // çevresine indirir, zayıf ortacı daha geniş/kısa düşürür.
+    // (2026-10-06-F) Orta ceza sahasındaki bir takım arkadaşına atılır; kutuda kimse yoksa penaltı noktası çevresine.
+    if (!havaPasi(p, duran.takim, { min:6, max:45, ideal:18, kutu:true, yuksek:true })){
+      const _op = Math.max(0, Math.min(1, (nit(p,'nPas',1) - 0.75) / 0.5));
+      const h = new THREE.Vector3(p.dir*(HLX-5.5 - (1-_op)*(Math.random()*4)), 0, (Math.random()-0.5)*(4 + (1-_op)*10));
+      const d = h.sub(ball.position).setY(0); const u = d.length(); d.normalize();
+      const L = lobHizi(u, 0.75 + u*0.025);
+      bVel.set(d.x*L.vh, L.vy, d.z*L.vh);
+    }
+    ofsaytTemizle();
+  } else if (tip === 'penalti'){
+    const savGK = (p.team === 0 ? teamB : teamA).find(function(q){ return q.gk && !q.dis; }) || (p.team === 0 ? teamB : teamA)[0];
+    // KALECI PLONJONU: Roll klibi kalecinin yana atlayisini temsil ediyor.
+    // PENALTI GÜCE BAĞLI (2026-09-27-G): atıcının isabeti vuruşun direğe ne kadar
+    // yakın/dışarı gittiğini, kalecinin gücü doğru köşeyi okuma olasılığını belirler.
+    const _isb = nit(p,'nIsb',0.4);
+    let _pz = (Math.random() < 0.5 ? -1 : 1) * GOAL_HW * (0.35 + Math.random()*(0.5 + (1-_isb)*0.45)), _py = 0.3 + Math.random() * 1.2;
+    const _hd = duranHedefHesapla(p);   // (2026-10-18-D) bkz. DURAN TOP NİŞANI: kullanıcının seçtiği nokta (+ isabete bağlı sapma)
+    // (2026-10-24-G) İnsan atıcının nişanında sapma neredeyse yok: top seçilen noktaya gider (küçük beceri payı kalır).
+    const _nzH = (_duranInsanO(p) >= 0) ? 0 : 1;   // (2026-10-25-E) insan atıcı: sapma YOK, top odak noktasına gider
+    if (_hd && _hd.kale){ _pz = Math.max(-(GOAL_HW + 1.4), Math.min(GOAL_HW + 1.4, _hd.z + (Math.random() - 0.5) * GOAL_HW * 0.32 * (1.25 - _isb) * _nzH));
+      _py = Math.max(R_BALL, Math.min(GOAL_H + 0.6, _hd.y + (Math.random() - 0.5) * 0.5 * (1.25 - _isb) * _nzH)); }
+    const h = new THREE.Vector3(p.dir*HLX, 0, _pz);
+    if (savGK){
+      const _kk = nit(savGK,'nKal',0.4);
+      const _gkO = savGK.team === 0 ? 0 : (insanTakimi(1) ? 1 : -1), _sec = savGK._penSecim, _ph = savGK._penHedef; savGK._penSecim = null; savGK._penHedef = null;
+      let _taraf, _boy, _hedefZ = null, _hedefY = null;
+      if (_gkO >= 0 && _ph){ _hedefZ = Math.max(-GOAL_HW, Math.min(GOAL_HW, _ph.z)); _hedefY = _ph.y; _taraf = Math.sign(_hedefZ) || 1; _boy = Math.abs(_hedefZ); }   // (2026-10-25-E) odak noktasına TAM
+      else if (_gkO >= 0 && _sec != null){ _taraf = Math.sign(_sec) || 1; _boy = 1.2 + Math.abs(_sec) * 2.2; }          // kullanıcının seçimi
+      else { const _dogru = Math.random() < 0.28 + _kk*0.42; _taraf = _dogru ? Math.sign(_pz) : -Math.sign(_pz); _boy = Math.min(3.4, Math.abs(_pz) * (0.8 + Math.random()*0.35)); }
+      const _dal = function(){ try{
+        savGK.dalis = (_hedefZ != null) ? _hedefZ : _taraf * Math.min(3.4, _boy); savGK.dalisT = 1.3;
+        savGK._dalisSure = 1.3; savGK._dalisH = (_hedefY != null) ? Math.max(0.1, Math.min(0.95, 0.1 + (_hedefY - R_BALL) / (GOAL_H - R_BALL) * 0.85)) : Math.max(0.15, Math.min(0.9, _py / 2.6 + Math.random() * 0.2));
+        savGK._dalisYon = (savGK.dalis - savGK.obj.position.z) * (-Math.sin(savGK.obj.rotation.y)) >= 0 ? 1 : -1;
+        savGK._dalisTam = (_hedefZ != null) ? (Math.sign(_hedefZ - savGK.obj.position.z) || 1) : null;   // odak noktasını geçmez
+        // Plonjon yönü: kalecinin SOL eli dünyada (-sin(ry)) z yönüne bakar; dalış o yöndeyse
+      // sola atlama klibi (Kaleci_Plonjon_1), değilse sağa (Kaleci_Plonjon_2).
+      try{ if (savGK && savGK.obj.userData.hazirModel){
+        const _solZ = -Math.sin(savGK.obj.rotation.y);
+        modelTekSefer(savGK.obj.userData, (savGK.dalis || 0) * _solZ >= 0 ? 'plonjonSol' : 'plonjonSag', 1.6);
+      } }catch(e){_sessiz(e,'duranCalistir:4302','saha_oynanis');}
+      }catch(_d){} };
+      setTimeout(_dal, Math.round(110 + (1 - Math.min(1, _kk)) * 190));   // refleks: vuruştan sonra 0,11-0,30 sn
+    }
+    // (2026-10-25-E) hız oyunun top fiziğiyle çözülür: top kale çizgisinden TAM (_pz, _py) noktasından geçer (bkz. PENALTI NİŞANI %100)
+    const _vh = topHedefHiz({ x:ball.position.x, y:ball.position.y, z:ball.position.z }, { x:h.x, y:_py, z:_pz }, 30);
+    bVel.set(_vh.x, _vh.y, _vh.z);
+    (p.team === 0 ? istat.a : istat.b).sut++;
+    try{ sutHaritaBasla(p, 'pen'); }catch(e){}
+    try{ ozetKaydet('penalti', (p.ad||'').split(/\s+/).pop(), 2500, p.team); }catch(e){self.__ds&&self.__ds(23852,e)}
+  } else if (tip === 'serbest' && !duran.dolayli && (function(){ const _hf = duranHedefHesapla(p); if (!_hf || _hf.kale) return false;   // (2026-10-24-G) uzak serbest vuruşta nişan noktasına
+      const dv = new THREE.Vector3(_hf.x - ball.position.x, 0, _hf.z - ball.position.z), u = dv.length(); if (u < 1) return false; dv.normalize();
+      if ((_hf.sy || 0) > 0.35){ const L = lobHizi(u, 0.75 + u * 0.025); bVel.set(dv.x * L.vh, L.vy, dv.z * L.vh); }
+      else { const v0 = yerPasHizi(u, pasVarisHizi(u)); bVel.set(dv.x * v0, 0.5, dv.z * v0); }
+      ofsaytHesapla(p.team); return true; })()){
+    // (uzak serbest vuruş: nişan noktasına gider; pas seçicisine bırakılmaz)
+  } else if (tip === 'serbest' && kaleUzak < 30 && !duran.dolayli){
+    const _hs = duranHedefHesapla(p);   // (2026-10-18-D) bkz. DURAN TOP NİŞANI
+    const _nzS = (_duranInsanO(p) >= 0) ? 0.12 : 1;   // (2026-10-24-G) insan nişanında sapma çok küçük
+    const h = new THREE.Vector3(p.dir*HLX, 0, (_hs && _hs.kale) ? Math.max(-(GOAL_HW + 1.4), Math.min(GOAL_HW + 1.4, _hs.z + (Math.random() - 0.5) * GOAL_HW * 0.4 * (1.25 - nit(p,'nIsb',0.4)) * _nzS)) : (Math.random()-0.5)*GOAL_HW*1.6);
+    const D0 = h.clone().sub(ball.position).setY(0).length();
+    const d = h.sub(ball.position).setY(0).normalize();
+    const _r = (_hs && _hs.kale) ? (_hs.y > 1.2 ? 0.2 : 0.6) : Math.random();   // kullanıcı yukarı nişan aldıysa barajın üstünden, aşağıysa alttan sert
+    if (duran.duvar && D0 > 9 && _r < 0.5){
+      // Barajın üstünden: barajda ~2,5-2,8 m, kale çizgisinde ~1,9 m (W = baraj mesafesi 7 m).
+      const W = 5.8, Yw = 2.5 + Math.random() * 0.3, Yg = 1.5 + Math.random() * 0.7;
+      const U = barajUstuVurus(W, Yw, D0, Yg);
+      bVel.set(d.x*U.vh, U.vy, d.z*U.vh); bSpin = (Math.random() - 0.5) * 1.5;
+    } else if (duran.duvar && _r < 0.75){
+      bVel.set(d.x*25, 0.25, d.z*25); bSpin = 0;                        // alttan sert
+    } else {
+      bVel.set(d.x*26, gHedef(3.2, 26, D0), d.z*26);
+    }
+    if (window._baraj) window._baraj.atis = performance.now();
+    (p.team === 0 ? istat.a : istat.b).sut++;
+    try{ sutHaritaBasla(p, 'serbest'); }catch(e){}
+    // Doğrudan kaleye çekilen serbest vuruş özete girer (gol olursa gol anı onu kapsar).
+    try{ spk('serbest', { p:p }); ozetKaydet('serbest', (p.ad||'').split(/\s+/).pop(), 2500, p.team); }catch(e){self.__ds&&self.__ds(23873,e)}
+    ofsaytHesapla(p.team);
+  } else if (tip === 'tac'){
+    // TAC ATISI: Top gorsel olarak elde (2.05 m) tutuluyor; pasVer mesafeyi 3 boyutlu
+    // olctugu icin once top pas hesabina uygun yukseklige indirilir, pas hedefi secilir,
+    // sonra atis yuksekligi ve havadan gelen yay geri verilir. Takim arkadasi bulunamazsa
+    // eskisi gibi ileri atilir.
+    ball.position.y = R_BALL;
+    // Atıcı çizginin dışında durur; top eli terk ettiği an çizginin HEMEN İÇİNE alınır.
+    // Aksi halde top dışarıda başlar ve aynı karede yeniden "taç" sayılırdı (Kural 15:
+    // top, sahaya girdiği an oyundadır).
+    { const _s = Math.sign(ball.position.z) || 1;
+      ball.position.z = _s * (HWZ - R_BALL - 0.1); }
+    if (pasVer(p, duran.takim)){
+      ball.position.y = 1.9;                      // elden cikiyor
+      bVel.y = Math.max(bVel.y, gUcus(3.4));      // tac atisi havadan, hafif yayla gider
+      ofsaytTemizle();                            // Kural 11: taçtan ofsayt olmaz (pasVer hesaplamıştı)
+    } else {
+      bVel.set(p.dir*18, 5, (Math.random()-0.5)*8);
+      ofsaytTemizle();
+    }
+  } else if (!pasVer(p, duran.takim)){
+    bVel.set(p.dir*18, tip === 'tac' ? 5 : 3, (Math.random()-0.5)*8);
+    ofsaytTemizle();
+  }
+  sesVurus(0.5);
+  // Barajlı serbest vuruşta kilit kısa: 0,35 sn'de top barajı (7 m) çoktan geçmiş olurdu, baraj hiç kesemezdi. Atıcıyı p.cd korur.
+  topKilit = (tip === 'serbest' && duran.duvar) ? 0.08 : 0.35;
+  p.cd = 0.5; p.tcd = 0.5;
+  sonDokunan = duran.takim; sonDokunanOyuncu = p;
+  sonVurusTuru = (tip === 'tac') ? 'tac' : 'pas';
+  duranSonrasiKur(duran, p);
+  /* (2026-10-24-Y, kullanıcı: "penaltı veya duran toplarda atıcı şut çektiğinde bulunduğu konumdan hemen ayrılmasın; topun
+     uzaklığına bağlı olarak yavaş hareket etsin") Vuruş sonrası: önce yerinde kalır, sonra topa göre yavaş yürür (bkz. VURUŞ SONRASI). */
+  if (tip === 'penalti' || tip === 'serbest' || tip === 'korner'){ p._vsBekle = 0.45; p._vsSure = 0.45 + 1.8; p._vsUzak = 0; }
+  duran = null;
+}
+// TAÇ / KORNER: puan tablosunun akış/anlatım sekmesi golleri ve kartları zaten
+// gösteriyordu, ama sahadaki bu "küçük" duran toplar hiç kayda geçmiyordu - maç akışı
+// yalnızca gollerden ibaretmiş gibi görünüyordu. Belirli bir oyuncuya bağlı olmadıkları
+// için 'player' boş bırakılır, yalnızca hangi tarafın kazandığı yazılır.
+// TAÇ ÇOK SIK GERÇEKLEŞİR - hepsini yazmak hem olay listesini şişirir hem anlatımı
+// boğardı. Bu yüzden ORAN SINIRLAMASI KAYNAKTA yapılır (dakikada en fazla ~1 taç
+// olayı); anlatım tarafında filtreleyip boş cümle döndürmek YANLIŞ yaklaşımdı çünkü
+// index.html her boş cümleyi "anlatımda karşılığı olmayan olay türü" diye tanı
+// sistemine sahte uyarı olarak düşürüyordu.
+let _sonTacDk = -999;
+function tacAt(z, takim){
+  if (macDakika() - _sonTacDk >= 6){
+    _sonTacDk = macDakika();
+    olayEkle('throwin', null, { team: takim===1?'away':'home' });
+  }
+  duranBaslat('tac', takim, ball.position.x, Math.sign(z || 1)*(HWZ - 0.4));
+  try{ yanHakemTacIsaret(ball.position.x, takim); }catch(e){}   // (2026-10-17-H) bkz. TAÇ İŞARETİ
+}
+function kaleVurusu(side, takim){ duranBaslat('kale', takim, side*(HLX - 5.5), 0); }
+function korner(side, z, takim){
+  (takim === 0 ? istat.a : istat.b).korner++;
+  olayEkle('corner', null, { team: takim===1?'away':'home' });
+  try{ spk('korner', { takim:takim }); }catch(e){self.__ds&&self.__ds(23929,e)}
+  duranBaslat('korner', takim, side*(HLX - 0.6), Math.sign(z || 1)*(HWZ - 0.6));
+}
+
+/* ---------- faul, kart, avantaj ---------- */
+function kartGoster(renk){
+  try{ hakemIsaret(renk === '#d8443a' ? 'kirmizi' : 'sari'); }catch(e){}
+  const k = document.getElementById('kart');
+  k.style.background = renk;
+  k.style.opacity = '1';
+  setTimeout(() => k.style.opacity = '0', 1300);
+}
+function kartVer(p, agir, ozel){
+  const ist = p.team === 0 ? istat.a : istat.b;
+  // (2026-11-20-G) Kural 12: bariz gol fırsatını engelleme (DOGSO) ve umut vadeden atağı durdurma (SPA) - bkz. KURALLAR
+  if (ozel === 'dogsoKirmizi'){ _kirmiziUygula(p, ist, p.sari); try{ olayMesaj('KIRMIZI KART', 'Gol fırsatı engellendi', 1800); }catch(e){} return; }
+  if (ozel === 'dogsoSari' || (ozel === 'spa' && Math.random() < 0.7)){
+    if (p.sari >= 1){ _kirmiziUygula(p, ist, p.sari); return; }
+    p.sari++; ist.sari++; olayKaydet('sari', { oyuncu:p.ad || '', takim:p.team === 1 ? 'away' : 'home', agir:!!agir }); olayEkle('yellow', p); kartGoster('#f0c14b'); return;
+  }
+  // Kart türünü doğru belirlemek için ÖNCEKİ sarı sayısı saklanır: aşağıda p.sari
+  // değiştiriliyor ve sonrasında bakınca "ikinci sarı mıydı" bilgisi kayboluyor.
+  const _oncekiSari = p.sari;
+  const r = Math.random();
+  // Kart yalnızca müdahalenin sertliğine göre (2026-09-27-G): hafif faulde kırmızı YOK,
+  // sarı nadir; sert (kayarak/arkadan) faulde sarı olası, direkt kırmızı seyrek.
+  const kirmiziEsik = agir ? 0.05 : 0;
+  const sariEsik    = agir ? 0.42 : 0.10;
+  // VAR: doğrudan kırmızı kart incelenebilir (iki sarıdan kırmızı incelenmez). İptalde sarı kart verilir.
+  // (2026-10-18-B) bkz. VAR KARARLARI: sertlik = r / eşik (0 = çok sert). 0,6 altı net kırmızı (VAR yok); 0,6-1 arası sınırda: VAR inceler,
+  // 0,8'in altı kırmızı kalır, üstü sarıya çevrilir.
+  if (r < kirmiziEsik && _oncekiSari < 1 && r / kirmiziEsik > 0.6 && varUygun()){
+    const _kalir = r / kirmiziEsik < 0.8;
+    varBaslat('kirmizi', function(){ _kirmiziUygula(p, ist, _oncekiSari); }, function(){ p.sari++; ist.sari++; olayEkle('yellow', p); kartGoster('#f0c14b'); }, null,
+      { karar:_kalir ? 'onay' : 'iptal', neden:_kalir ? '' : 'Müdahale kırmızı kart gerektirmiyor' }, { p:p, takim:p.team, onayAlt:'Müdahale kırmızı kartlık' });
+    return;
+  }
+  if (r < kirmiziEsik || (p.sari >= 1 && r < sariEsik)){ _kirmiziUygula(p, ist, _oncekiSari); }
+  else if (r < sariEsik){
+    p.sari++; ist.sari++;
+    olayKaydet('sari', { oyuncu:p.ad || '', takim:p.team === 1 ? 'away' : 'home', agir:!!agir });
+    olayEkle('yellow', p);
+    kartGoster('#f0c14b');
+    olayMesaj('', 'Sarı kart', 1200);
+  }
+}
+function _kirmiziUygula(p, ist, _oncekiSari){
+  {
+    p.sari = 2; p.dis = true; ist.kirmizi++;
+    olayKaydet('kirmizi', { oyuncu:p.ad || '', takim:p.team === 1 ? 'away' : 'home', ikinciSari:_oncekiSari >= 1 });
+    try{ sahaKaptanMorali(); }catch(e){}
+    // İki sarıdan kırmızı ile direkt kırmızı AYRI türlerdir - Puan Tablosu ceza
+    // hesabında ikisini farklı değerlendirir.
+    olayEkle(_oncekiSari >= 1 ? 'yellow2red' : 'red', p);
+    p.obj.visible = false; p.golge.visible = false;
+    kartGoster('#d8443a');
+    olayMesaj('KIRMIZI KART', (p.team === 0 ? takA().kod : takB().kod) + ' 10 kişi', 2000);
+    if (ctrl === p) degistir(0);
+    if (ctrl2 === p) degistir(1);
+  }
+}
+// Sakatlık: faulde (sert faulde daha sık) nadiren olur. Sakat oyuncu topallar; değişiklik
+// hakkı varsa kulübeden en uygun yedekle otomatik değişiklik sıraya girer (ilk ölü topta).
+function sakatlikVer(p){
+  try{
+    if(!p || p.gk || p.sakat || p.dis) return;
+    p.sakat = true;
+    try{ (window._sahaMacSakat = window._sahaMacSakat || {})[sahaAdAnahtar(p.ad)] = 1; }catch(e){}
+    olayMesaj('SAKATLIK', (p.ad || 'Oyuncu') + ' sakatlandı', 2400);
+    const t = p.team;
+    if(window._sahaOdaHost || window._sahaOdaKonuk) return;               // arkadaş maçında kullanıcı karar verir
+    if((degisiklikHakki[t]||0) - degisimBekleyen(t).length <= 0) return;
+    if(degisimKuyrugu.some(function(k){ return k.p === p; }) || p.degAnim) return;
+    const liste = yedekler[t] || []; if(!liste.length) return;
+    const y = liste.find(function(o){ return o.mevki && o.mevki !== 'KL'; }) || liste.find(function(o){ return o.mevki !== 'KL'; }) || liste[0];
+    degisimKuyrugu.push({ t:t, p:p, yedekAd:y.ad });
+    setTimeout(function(){ olayMesaj('DEĞİŞİKLİK', (p.ad||'') + ' çıkıyor, ' + y.ad + ' giriyor', 2000); }, 2500);
+  }catch(e){ _sessiz(e, 'sakatlikVer', 'saha_oynanis'); }
+}
+/* VAR (2026-10-12-A, kullanıcı: "kritik pozisyonda gol veya faul vs hakem 5 sn bekler, o esnada skorbord altında 'VAR
+   Kontrolü' bilgisi verilir ve hakem monitörün başına gider, pozisyonu izler, duruma göre karar verir"). Gol, penaltı ve
+   doğrudan kırmızı kartta (olasılıkla) oyun durur: 5 sn bekleme (bant: VAR KONTROLÜ), hakem saha kenarındaki monitöre gider,
+   pozisyonu izler (≈4 sn) ve kararını verir; karar bantta görünür, sonra oyun karara göre devam eder (gol sayılır / iptal
+   edilip serbest vuruş; penaltı / kale vuruşu; kırmızı / sarıya çevrilir). Süre uzatmaya eklenir. Yalnızca tek kişilik maçta
+   (arkadaş maçında iki ekranın aynı kalması için kapalı); Ayarlar > Maç > VAR ile kapatılabilir. */
+var VAR = { aktif:false, son:-99 };
+var VAR_ORAN = { gol:{ bak:0.30, iptal:0.22 }, penalti:{ bak:0.55, iptal:0.30 }, kirmizi:{ bak:0.60, iptal:0.30 } };
+/* ANTRENMANDA OFSAYT VE VAR YOK (2026-10-18-F, kullanıcı: "antrenman modlarında ofsayt ve VAR sistemi olmamalı"). KÖK SEBEP: VAR yalnızca motorun
+   'antrenman' modunda kapalıydı; Antrenman sekmesinden açılan Rastgele Maç ve Eğitim normal maç motoruyla ('mac') koştuğu için VAR açıktı,
+   ofsayt ise hiçbir antrenman türünde kapatılmamıştı. Artık Antrenman sekmesinden açılan her tür (serbest maç, rastgele maç, eğitim, alıştırmalar,
+   duran top çalışmaları) antrenman sayılır: ofsayt çalınmaz, VAR devreye girmez. Lig, arkadaş ve hızlı maç etkilenmez. */
+function _antrenmanModu(){
+  try{ if(mod === 'antrenman') return true;
+    if(window._sahaAktifFikstur || window._sahaOdaHost || window._sahaOdaKonuk || window._sahaIzleModu) return false;
+    return ['rastgeleMac', 'serbestMac', 'egitim'].indexOf(window._sahaAntrenmanTur) >= 0; }catch(e){ return false; }
+}
+function varUygun(){
+  try{ return AYAR.var !== false && running && !bitti && !_antrenmanModu() && !window._sahaOdaKonuk && !window._sahaIzleModu   // (2026-10-17-F) online maçta da (karar host'ta, konuk bandı görür)
+    && !PEN.aktif && !VAR.aktif && (saat - (VAR.son || -99)) > 2 && !(typeof TOREN !== 'undefined' && TOREN.aktif); }catch(e){ return false; }
+}
+var _varMon = null;
+function varMonitorKur(){
+  if (_varMon) return _varMon;
+  try{
+    const g = new THREE.Group(), x = 4.5, z = SAHA_YAN * (HWZ + 1.9);
+    const ayak = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.25, 10), new THREE.MeshLambertMaterial({ color:0x2a2f36 }));
+    ayak.position.y = 0.62; g.add(ayak);
+    const kasa = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.62, 0.08), new THREE.MeshLambertMaterial({ color:0x111418 }));
+    kasa.position.y = 1.45; g.add(kasa);
+    const c = document.createElement('canvas'); c.width = 256; c.height = 160; const x2 = c.getContext('2d');
+    x2.fillStyle = '#0b1a4a'; x2.fillRect(0, 0, 256, 160); x2.fillStyle = '#1fb6d6'; x2.font = '900 64px system-ui,Arial'; x2.textAlign = 'center'; x2.textBaseline = 'middle'; x2.fillText('VAR', 128, 84);
+    const ekran = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.54), new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(c) }));
+    ekran.position.set(0, 1.45, -SAHA_YAN * 0.045); ekran.rotation.y = SAHA_YAN > 0 ? Math.PI : 0; g.add(ekran);
+    const zemin = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.0), new THREE.MeshLambertMaterial({ color:0x1fb6d6 }));
+    zemin.rotation.x = -Math.PI / 2; zemin.position.set(0, 0.012, -SAHA_YAN * 0.7); g.add(zemin);
+    g.position.set(x, 0, z); scene.add(g);
+    _varMon = { obj:g, ekran:ekran, durus:new THREE.Vector3(x, 0, z - SAHA_YAN * 0.85), bak:new THREE.Vector3(x, 1.4, z) };
+  }catch(e){ _sessiz(e, 'varMonitorKur', 'saha_grafik'); }
+  return _varMon;
+}
+function varBantGoster(bas, alt, cls, etiket){
+  try{
+    const el = document.getElementById('varBant'), b = document.getElementById('board'); if (!el) return;
+    try{ window._varBantDurum = bas ? { b:String(bas), a:String(alt || ''), c:String(cls || ''), e:String(etiket || 'VAR') } : null; }catch(_e){}   // online: konuğa da gider
+    if (!bas){ el.className = ''; el.innerHTML = ''; return; }
+    try{ if (VAR && VAR.aktif){ VAR._bantBas = bas; VAR._bantAlt = alt; VAR._bantCls = cls; } }catch(_e){}
+    el.innerHTML = '<div class="vb-var">' + esc(etiket || 'VAR') + '</div><div class="vb-ic"><span class="vb-bas">' + esc(bas) + '</span>' + (alt ? '<span class="vb-alt">' + esc(alt) + '</span>' : '') + '</div>';
+    el.className = 'on' + (cls ? ' ' + cls : '');
+    const r = b && b.offsetParent !== null ? b.getBoundingClientRect() : null;
+    if (r && r.width){ const altta = r.top > innerHeight / 2; el.style.left = Math.round(r.left) + 'px';
+      el.style.top = altta ? 'auto' : Math.round(r.bottom + 4) + 'px'; el.style.bottom = altta ? Math.round(innerHeight - r.top + 4) + 'px' : 'auto'; }
+    else { el.style.left = '8px'; el.style.top = '52px'; }
+  }catch(e){ _sessiz(e, 'varBantGoster', 'saha_oyun'); }
+}
+var VAR_KONU = { gol:'Gol kontrolü', penalti:'Potansiyel penaltı kontrolü', kirmizi:'Kırmızı kart kontrolü' };
+function varKacanKontrol(){
+  try{
+    var K = _kacan; if (!K) return;
+    if (saat - K.saat > 20 || K.m.dis || K.i.dis){ _kacan = null; return; }
+    if (!(K.kutuda || K.agir || K.dogso === 'dogso')) return;        // incelenmez; yalnız gol olursa (hücum evresi) gol kontrolünde bakılır
+    if (golBekleme || !varUygun()) return;
+    var s = topSahibi(), notr = !!duran || frozen > 0 || (saat - K.saat > 3.5) || (s && s.team !== K.takim && saat - K.saat > 1.2);
+    if (!notr) return;
+    _kacan = null;
+    var m = K.m, i = K.i, ist = i.team === 0 ? istat.a : istat.b, fx = Math.max(-HLX+3, Math.min(HLX-3, K.x)), fz = Math.max(-HWZ+2, Math.min(HWZ-2, K.z));
+    sesDuduk(false);
+    if (K.kutuda){
+      varBaslat('penalti', function(){ duran = null; olayEkle('pen_awarded', i, { player2: m.ad||'' }); kartVer(i, K.agir, K.dogso === 'dogso' ? 'dogsoSari' : null); duranBaslat('penalti', m.team, m.dir*(HLX-11), 0); },
+        null, null, { karar:'onay', neden:'' }, { p:m, q:i, takim:m.team, onayAlt:'Ceza sahasında faul · penaltı' });
+    } else {
+      varBaslat('kirmizi', function(){ duran = null; olayEkle('foul', i, { player2: m.ad||'' }); _kirmiziUygula(i, ist, i.sari); duranBaslat('serbest', m.team, fx, fz); },
+        null, null, { karar:'onay', neden:'' }, { p:i, takim:i.team, onayAlt:K.dogso === 'dogso' ? 'Gol fırsatı engellendi · kırmızı kart' : 'Sert faul · kırmızı kart' });
+    }
+  }catch(e){ _sessiz(e, 'varKacanKontrol', 'saha_oynanis'); }
+}
+function varBaslat(tur, onay, iptal, nedenler, zorla, bilgi){
+  try{
+    const O = VAR_ORAN[tur] || { iptal:0.25 };
+    let ip = false, neden = '';      // (2026-10-18-B) bkz. VAR KARARLARI: karar artık rastgele değil, çağıran ölçülen gerçeği verir
+    if (zorla){ ip = zorla.karar === 'iptal'; neden = zorla.neden || neden; }
+    if (!onay) onay = function(){}; if (!iptal) iptal = function(){};
+    VAR = { aktif:true, tur:tur, faz:'bekle', t:0, onay:onay, iptal:iptal, karar:ip ? 'iptal' : 'onay', neden:neden, son:VAR.son, ofs:(zorla && zorla.ofsayt) || null,
+            kayit:(typeof kayit !== 'undefined' && kayit.length >= 20) ? kayit.slice(-105) : null, bilgi:bilgi || {}, takim:(bilgi && bilgi.takim != null) ? bilgi.takim : -1 };
+    varAnlat('bas', VAR);
+    bVel.set(0, 0, 0); bSpin = 0;
+    varMonitorKur();
+    varBantGoster('VAR Kontrolü', VAR_KONU[tur] || '');
+    try{ spk('durgun', {}); }catch(e){}
+  }catch(e){ _sessiz(e, 'varBaslat', 'saha_oynanis'); VAR.aktif = false; try{ onay && onay(); }catch(_e){} }
+}
+/* VAR İNCELEME EKRANI (2026-10-12-C, kullanıcı: "hakem VAR ekranını izlerken ilgili pozisyon monitörde görünecek, oyuncu
+   ekranı da resimdeki gibi olacak"). Hakem monitörün başında pozisyonu izlerken ekran yayın düzenine geçer: kırmızı zemin,
+   solda büyük pencerede pozisyonun yavaş çekim TEKRARI (ofsaytta: çizgili donmuş kare), sağ üstte hakemi monitörün başında
+   gösteren ikinci kamera, sağ altta VAR ODASI (ekranlarında aynı tekrar). Saha kenarındaki monitörün ekranında da aynı tekrar
+   oynar. Tekrar, olaydan önceki son ~3,5 sn'lik konum kaydından (kayit) alınır; bitince herkes yerine döner. */
+var _varRT = null, _varKam = null, _veOda = null;
+function varPozKaydet(V){
+  if (V._geri) return;
+  V._geri = players.map(function(q){ return [q, q.obj.position.x, q.obj.position.z, q.obj.rotation.y, q.vel ? q.vel.clone() : null]; });
+  V._geriTop = ball.position.clone();
+}
+function varTekrarAdim(V, dt){
+  const K = V.kayit; if (!K || K.length < 10) return;
+  V._tk = (V._tk || 0) + dt * 30 * 0.5;
+  if (V._tk >= K.length - 1) V._tk = 0;
+  const i = Math.floor(V._tk), f = K[i], o = K[Math.max(0, i - 1)];
+  ball.position.set(f[0], f[1], f[2]);
+  try{ topGolge.position.set(f[0], 0.02, f[2]); }catch(e){}
+  players.forEach(function(p, k){
+    if (3 + k*3 + 2 >= f.length) return;
+    const vx = (f[3+k*3] - o[3+k*3]) * 30, vz = (f[4+k*3] - o[4+k*3]) * 30;
+    p.obj.position.set(f[3+k*3], 0, f[4+k*3]); p.obj.rotation.y = f[5+k*3];
+    if (p.golge) p.golge.position.set(f[3+k*3], 0.02, f[4+k*3]);
+    try{ insanAdim(p.obj.userData, dt * 0.5, Math.min(11, Math.hypot(vx, vz)), true); }catch(e){}
+  });
+  // Yayın tekrarı açısı: olayın yanından, alçak ve yakın; top izlenir.
+  const b = ball.position, xs = V._xs || 1, zs = V._zs || 1;
+  if (!V._tkKamP){ V._tkKamP = new THREE.Vector3(b.x - xs * 8, 3.4, b.z - zs * 7); V._tkBak = b.clone(); }
+  V._tkKamP.lerp(new THREE.Vector3(b.x - xs * 8, 3.4, b.z - zs * 7), Math.min(1, dt * 2.5));
+  V._tkBak.lerp(new THREE.Vector3(b.x, 0.9, b.z), Math.min(1, dt * 4));
+  camera.position.copy(V._tkKamP); camera.lookAt(V._tkBak);
+}
+function varEkranAc(V){
+  try{
+    _veAciOnb.forEach(function(o){ o._dolu = false; });   // yeni inceleme: önceki VAR'ın oda görüntüleri kalmasın
+    document.body.classList.add('var-ekran'); window._varEkranAktif = true;
+    const a = document.getElementById('veEv'), b = document.getElementById('veDep');
+    if (a) a.textContent = gorunurTakimAdi(0) || ''; if (b) b.textContent = '– ' + (gorunurTakimAdi(1) || '');
+    const et = document.getElementById('veAnaEt'); if (et) et.textContent = V.ofs ? 'OFSAYT ÇİZGİSİ' : 'TEKRAR · YAVAŞ ÇEKİM';
+    if (!V.ofs && V.kayit && V.kayit.length >= 10){
+      varPozKaydet(V); const son = V.kayit[V.kayit.length - 1];
+      V._xs = Math.sign(son[0]) || dirA; V._zs = Math.sign(son[2]) || 1; V._tk = 0; V._tkKamP = null;
+    }
+  }catch(e){ _sessiz(e, 'varEkranAc', 'saha_grafik'); }
+}
+function varEkranKapat(V){
+  try{
+    document.body.classList.remove('var-ekran'); window._varEkranAktif = false; _veKonum = '';
+    if (V && V._geri && !V.ofs){
+      V._geri.forEach(function(r){ const q = r[0]; q.obj.position.x = r[1]; q.obj.position.z = r[2]; q.obj.rotation.y = r[3]; if (r[4] && q.vel) q.vel.copy(r[4]);
+        if (q.golge) q.golge.position.set(r[1], 0.02, r[2]); });
+      V._geri = null; if (V._geriTop){ ball.position.copy(V._geriTop); V._geriTop = null; }
+    }
+    if (_varMon && _varMon.ekran && _varMon.ekranHarita){ _varMon.ekran.material.map = _varMon.ekranHarita; _varMon.ekran.material.needsUpdate = true; }
+  }catch(e){ _sessiz(e, 'varEkranKapat', 'saha_grafik'); }
+}
+// Ana döngüden çağrılır (renderer.render yerine): üç bölmeli VAR düzeni.
+const _veBoy = new THREE.Vector2();
+function varEkranCiz(){
+  const M = _varMon; renderer.getSize(_veBoy); const W = _veBoy.x, H = _veBoy.y;
+  const asp0 = camera.aspect;
+  try{
+    // 1) Monitör ekranı: bir önceki karenin ana penceresi (tuval dokusu; bkz. varOdaCiz). Render hedefi kullanılmaz:
+    //    sahnedeki dokuları tazeleyen yordamlar render hedefi dokusunu boş görüntüyle eziyordu.
+    if (M && M.ekran){
+      if (!M.ekranHarita) M.ekranHarita = M.ekran.material.map;
+      if (!M.tekrarDoku){ const tc = document.createElement('canvas'); tc.width = 256; tc.height = 160; M.tekrarTuval = tc; M.tekrarDoku = new THREE.CanvasTexture(tc); M.tekrarDoku.minFilter = THREE.LinearFilter; }
+      if (M.ekran.material.map !== M.tekrarDoku){ M.ekran.material.map = M.tekrarDoku; M.ekran.material.needsUpdate = true; }
+    }
+    // 2) Zemin
+    renderer.setScissorTest(true);
+    renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H);
+    const cc = renderer.getClearColor(new THREE.Color()).getHex(), ca = renderer.getClearAlpha();
+    renderer.setClearColor(0x8c0b14, 1); renderer.clear(true, true, true);
+    /* 16:9 ÇERÇEVE (2026-10-12-H, kullanıcı: "VAR ekranlarını [16:9 kalıpla hazırlanmış] görsele sığacak şekilde ayarla").
+       KÖK SEBEP: düzen EKRANIN yüzdesiyle kuruluyordu, arka plan ise ekranı kaplayacak şekilde kırpılıyordu; 16:9'dan geniş
+       telefonda (ör. 2,08:1) görselin üstü-altı kesiliyor, kalıptaki kutular pencerelerden kayıyordu. Artık bütün düzen
+       (pencereler, başlık, etiketler) ekranın ortasındaki 16:9 çerçevede kurulur ve 1920x1080 görsel bu çerçeveye BİREBİR
+       oturur. Çerçevenin dışında kalan kenar şeritlere görselin karartılmış hâli yayılır. */
+    const F = veCerceve(W, H);
+    varEkranKonum(F);
+    varArkaPlanCiz(W, H, F);
+    // 3) Ana pencere (sol): x %3, genişlik %63, üstten %16 - %78 (çerçeveye göre)
+    const _A = veDik(F, H, 0.03, 0.16, 0.63, 0.62), mx = _A[0], my = _A[1], mw = _A[2], mh = _A[3];
+    renderer.setViewport(mx, my, mw, mh); renderer.setScissor(mx, my, mw, mh);
+    camera.aspect = mw / mh; camera.updateProjectionMatrix();
+    lodGuncelle(camera, mh);
+    renderer.render(scene, camera);
+    // 4) Sağ üst: hakem monitörün başında
+    if (M){
+      if (!_varKam) _varKam = new THREE.PerspectiveCamera(42, 1.5, 0.3, 200);
+      const hp = hakem.obj.position, mp = M.obj.position;
+      // Hakem monitöre dönük; kamera onun arkasından (saha tarafından) çapraz bakar: sırtı ve monitör görünür.
+      hakem.obj.rotation.y = Math.atan2(mp.x - hp.x, mp.z - hp.z);
+      let dx = hp.x - mp.x, dz = hp.z - mp.z; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+      _varKam.position.set(hp.x + dx * 2.8 - dz * 1.5, 1.9, hp.z + dz * 2.8 + dx * 1.5);
+      _varKam.lookAt((hp.x + mp.x) / 2, 1.35, (hp.z + mp.z) / 2);
+      const _R = veDik(F, H, 0.685, 0.16, 0.285, 0.29), rx = _R[0], ry = _R[1], rw = _R[2], rh = _R[3];
+      renderer.setViewport(rx, ry, rw, rh); renderer.setScissor(rx, ry, rw, rh);
+      _varKam.aspect = rw / rh; _varKam.updateProjectionMatrix();
+      lodGuncelle(_varKam, rh);
+      renderer.render(scene, _varKam);
+    }
+    // 5) VAR odası: farklı açılardan CANLI görüntü (2x2) - (2026-10-12-E, kullanıcı: "VAR odası yazan yerde farklı açılardan
+    //    görüntü canlı aktarılsın"). Arka açı (kale arkası), taktik (yüksek), ters açı, yakın çekim; hepsi topu izler.
+    // Açılar VAR odası tuvalinin ALTINDA kalan alana çizilir (görünmez); oda çizimi ekranlarına bunları kopyalar.
+    const _acilar = varOdaAcilar(W, H, F);
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+    renderer.setClearColor(cc, ca);
+    varOdaCiz([mx, H - my - mh, mw, mh], _acilar);
+    if (M && M.tekrarTuval){ try{ const dpr = renderer.getPixelRatio(), tx = M.tekrarTuval.getContext('2d');
+      tx.drawImage(renderer.domElement, mx * dpr, (H - my - mh) * dpr, mw * dpr, mh * dpr, 0, 0, 256, 160); M.tekrarDoku.needsUpdate = true; }catch(e){} }
+  }catch(e){ _sessiz(e, 'varEkranCiz', 'saha_grafik'); renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.render(scene, camera); }
+  camera.aspect = asp0; camera.updateProjectionMatrix();
+}
+var _varAcilar = null;
+// Ekranın ortasındaki en büyük 16:9 çerçeve (CSS px, üstten).
+function veCerceve(W, H){ let fw = W, fh = W * 9 / 16; if (fh > H){ fh = H; fw = H * 16 / 9; } return { x:Math.round((W - fw) / 2), y:Math.round((H - fh) / 2), w:Math.round(fw), h:Math.round(fh) }; }
+// Çerçeveye göre yüzde dikdörtgen -> WebGL görüntü alanı [x, y(alttan), w, h]
+function veDik(F, H, px, py, pw, ph){ const w = Math.round(F.w * pw), h = Math.round(F.h * ph), x = Math.round(F.x + F.w * px), yu = F.y + F.h * py; return [x, Math.round(H - yu - h), w, h]; }
+var _veKonum = '';
+function varEkranKonum(F){ try{ const k = F.x + ',' + F.y + ',' + F.w + ',' + F.h; if (k === _veKonum) return; _veKonum = k; const el = document.getElementById('varEkran'); if (!el) return;
+  // Skor tabelası (sol üst) ve sağ üst düğmeler de çerçevenin köşelerine kayar: kalıptaki yerlerine otursunlar.
+  document.body.style.setProperty('--veX', F.x + 'px'); document.body.style.setProperty('--veY', F.y + 'px');
+  try{ if (VAR && VAR.aktif && document.getElementById('varBant').className) varBantGoster(VAR._bantBas || null, VAR._bantAlt, VAR._bantCls); }catch(_e){}
+  el.style.right = 'auto'; el.style.bottom = 'auto'; el.style.left = F.x + 'px'; el.style.top = F.y + 'px'; el.style.width = F.w + 'px'; el.style.height = F.h + 'px'; }catch(e){} }
+function varOdaAcilar(W, H, F){
+  if (!_varAcilar) _varAcilar = [0, 1, 2, 3].map(function(){ return new THREE.PerspectiveCamera(40, 1.6, 0.3, 400); });
+  F = F || { x:0, y:0, w:W, h:H };
+  const b = ball.position, V = VAR, xs = (V && V._xs) || (Math.sign(b.x) || dirA), zs = (V && V._zs) || (Math.sign(b.z) || 1);
+  const _O = veDik(F, H, 0.685, 0.49, 0.285, 0.29 - 0.035), ox = _O[0], ow = _O[2], oy = _O[1], oh = _O[3];
+  const g = 2, cw = Math.floor((ow - g) / 2), ch = Math.floor((oh - g) / 2);
+  const P = [
+    [xs * (HLX + 9), 8, b.z * 0.4, b.x, 0.6, b.z],                       // kale arkası
+    [b.x - xs * 6, 34, -SAHA_YAN * (HWZ + 16), b.x, 0, b.z],             // taktik (yüksek)
+    [b.x + xs * 8, 3.2, b.z + zs * 9, b.x, 0.9, b.z],                    // ters açı
+    [b.x - xs * 3.2, 1.5, b.z - zs * 2.6, b.x, 0.8, b.z]                 // yakın çekim
+  ];
+  const go = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; const R = [];
+  /* (2026-11-07-H) ZAYIF CİHAZDA VAR EKRANI (teşhis: Galaxy M51 / Adreno 618, VAR anında art arda 60-76 ms çizim ≈ 13 fps). VAR ekranı her
+     karede sahneyi 6 kez çiziyordu (ana tekrar, hakem kamerası, VAR odasının 4 açısı). Güçlü olmayan cihazda oda açıları sırayla, her karede
+     yalnızca biri yenilenir; diğerleri son görüntülerini gösterir (oda ekranları küçük, fark edilmez). Çizim yükü yarıya iner. */
+  const _az = !_sahaGuclu(), _sira = (window._veAciSira = ((window._veAciSira || 0) + 1) % 4);
+  P.forEach(function(q, i){
+    if (_az && i !== _sira && _veAciOnb[i] && _veAciOnb[i]._dolu){ R.push(null); return; }
+    const c = _varAcilar[i], col = i % 2, row = i < 2 ? 1 : 0;         // üst satır: 0,1
+    const vx = ox + col * (cw + g), vy = oy + row * (ch + g);
+    c.position.set(q[0], q[1], q[2]); c.lookAt(q[3], q[4], q[5]); c.aspect = cw / ch; c.updateProjectionMatrix();
+    lodGuncelle(c, ch * 2.5);   // oda ekranlarında büyütülerek gösterilir
+    renderer.setViewport(vx, vy, cw, ch); renderer.setScissor(vx, vy, cw, ch); renderer.render(scene, c);
+    R.push([vx, H - vy - ch, cw, ch]);                                   // drawImage için (üstten) kaynak dikdörtgeni
+  });
+  renderer.shadowMap.autoUpdate = go;
+  return R;
+}
+/* VAR EKRANI ARKA PLANI (2026-10-12-E, kullanıcı: "yönetici kırmızı tema yerine kendi fotoğrafını yükleyebilsin; yüklemezse
+   mevcut sistem kalsın"). Admin > Reklamlar > VAR ekranı arka planı: reklamPanolari/varArkaPlan = {url}. Görsel ekranı
+   kaplayacak şekilde (kırpılarak, 16:9 kalıp) tam ekran çizilir; pencereler üstüne gelir. Yoksa kırmızı zemin. */
+var _varBg = { url:'', doku:null, sahne:null, kam:null, mesh:null };
+function varArkaPlanAyarla(url){
+  try{
+    url = url || ''; if (url === _varBg.url) return; _varBg.url = url;
+    if (_varBg.doku){ _varBg.doku.dispose(); _varBg.doku = null; }
+    if (!url) return;
+    new THREE.TextureLoader().setCrossOrigin('anonymous').load(url, function(t){ t.minFilter = THREE.LinearFilter; if (_varBg.url === url){ _varBg.doku = t; _varBg.renk = varBgOrtRenk(t.image); } else t.dispose(); },
+      undefined, function(){ _varBg.doku = null; });
+  }catch(e){ _sessiz(e, 'varArkaPlanAyarla', 'saha_grafik'); }
+}
+// Görselin ortalama rengi: çerçeve dışındaki kenar şeritler bu düz renkle doldurulur (görsel tekrar edilmez).
+function varBgOrtRenk(img){ try{ const c = document.createElement('canvas'); c.width = 8; c.height = 8; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 8, 8);
+  const d = x.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0; for (let i = 0; i < d.length; i += 4){ r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+  const n = d.length / 4; return ((Math.round(r / n * 0.8) << 16) | (Math.round(g / n * 0.8) << 8) | Math.round(b / n * 0.8)); }catch(e){ return 0x202020; } }
+function varArkaPlanCiz(W, H, F){
+  const t = _varBg.doku; if (!t || !t.image) return;
+  F = F || { x:0, y:0, w:W, h:H };
+  if (!_varBg.sahne){ _varBg.sahne = new THREE.Scene(); _varBg.kam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    _varBg.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ depthTest:false, depthWrite:false, toneMapped:false })); _varBg.sahne.add(_varBg.mesh); }
+  const m = _varBg.mesh.material; if (m.map !== t){ m.map = t; m.needsUpdate = true; }
+  const ia = (t.image.width || 16) / (t.image.height || 9);
+  const kapla = function(sa){ if (ia > sa){ t.repeat.set(sa / ia, 1); t.offset.set((1 - sa / ia) / 2, 0); } else { t.repeat.set(1, ia / sa); t.offset.set(0, (1 - ia / sa) / 2); } };
+  // 1) Kenar şeritler (çerçeve dışı): görsel ekranı kaplar, karartılmış
+  if (F.w < W - 1 || F.h < H - 1){ renderer.setClearColor(_varBg.renk != null ? _varBg.renk : 0x202020, 1); renderer.clear(true, true, true); }
+  // 2) Çerçeve: görsel birebir (16:9 kalıp tam oturur; farklı oranlı görsel çerçeveyi kaplar)
+  const G = veDik(F, H, 0, 0, 1, 1);
+  renderer.setViewport(G[0], G[1], G[2], G[3]); renderer.setScissor(G[0], G[1], G[2], G[3]);
+  kapla(F.w / F.h); m.color.setHex(0xffffff); renderer.render(_varBg.sahne, _varBg.kam);
+  renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H);
+  renderer.clearDepth();
+}
+// A: ana tekrar penceresi, K: dört canlı açı [arka, taktik, ters, yakın] - hepsi üstten (CSS px) dikdörtgen.
+var _veAciOnb = [];
+function varOdaCiz(A, K){
+  const c = document.getElementById('veOdaTuval'); if (!c) return; const x = c.getContext('2d'), W = c.width, H = c.height;
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#1b222c'); g.addColorStop(1, '#07090c'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.fillStyle = 'rgba(255,255,255,.06)'; for (let i = 0; i < 6; i++) x.fillRect(i * 74, 0, 2, H * 0.55);   // duvar panelleri
+  const src = renderer.domElement, dpr = renderer.getPixelRatio();
+  K = K || [];
+  // Oda açıları önce kendi küçük tuvaline alınır; bu karede çizilmeyen açı son görüntüsüyle kalır (bkz. ZAYIF CİHAZDA VAR EKRANI).
+  K = [0, 1, 2, 3].map(function(i){ let o = _veAciOnb[i]; if (!o){ o = _veAciOnb[i] = document.createElement('canvas'); o.width = 160; o.height = 96; }
+    if (K[i]){ try{ o.getContext('2d').drawImage(src, K[i][0] * dpr, K[i][1] * dpr, K[i][2] * dpr, K[i][3] * dpr, 0, 0, 160, 96); o._dolu = true; }catch(e){} }
+    return o._dolu ? o : null; });
+  const ekran = function(r, ex, ey, ew, eh, ad){ x.fillStyle = '#000'; x.fillRect(ex - 3, ey - 3, ew + 6, eh + 6);
+    try{ if (!r) throw 0; if (r.getContext) x.drawImage(r, ex, ey, ew, eh); else x.drawImage(src, r[0] * dpr, r[1] * dpr, r[2] * dpr, r[3] * dpr, ex, ey, ew, eh); }catch(e){ x.fillStyle = '#1f6d3a'; x.fillRect(ex, ey, ew, eh); }
+    x.fillStyle = 'rgba(120,190,255,.08)'; x.fillRect(ex, ey, ew, eh);
+    if (ad){ x.font = '800 8px system-ui,Arial'; const w = x.measureText(ad).width + 6; x.fillStyle = 'rgba(0,0,0,.65)'; x.fillRect(ex, ey, w, 11); x.fillStyle = '#fff'; x.textAlign = 'left'; x.fillText(ad, ex + 3, ey + 8.5); } };
+  // Ekranlar farklı açılardan CANLI (2026-10-12-F): büyük ekran ters açı, üst yanlar arka açı ve taktik, alt sıra yakın çekim, ana tekrar, taktik.
+  ekran(K[2], 150, 40, 150, 90, 'TERS AÇI');
+  ekran(K[0], 40, 70, 90, 56, 'ARKA'); ekran(K[1], 318, 70, 90, 56, 'TAKTİK');
+  ekran(K[3], 70, 140, 64, 40, 'YAKIN'); ekran(A, 160, 150, 64, 40, 'TEKRAR'); ekran(K[1], 250, 150, 64, 40, 'GENİŞ');
+  x.fillStyle = '#2b323c'; x.fillRect(0, H * 0.78, W, H * 0.22);       // masa
+  x.fillStyle = '#0a0d11';
+  [[95, 200], [190, 205], [285, 205], [370, 200]].forEach(function(o){ x.beginPath(); x.arc(o[0], o[1] - 22, 13, 0, Math.PI * 2); x.fill(); x.fillRect(o[0] - 20, o[1] - 10, 40, 40); });
+  x.fillStyle = '#e8e8e8'; x.font = '900 13px system-ui,Arial'; x.textAlign = 'right'; x.fillText('VAR', W - 10, 22);
+}
+/* VAR ANLATIMI (2026-10-12-G, kullanıcı: "hakem VAR'a gidince spiker, yorumcu ve anlatım buna değinmiyor; detaylı bir şekilde
+   değinmeli"). Her aşamada spiker ve yorumcu konuşur: kontrol başladı (ne inceleniyor, kimin pozisyonu), hakem ekran işaretiyle
+   monitöre gidiyor, tekrarlarda ne görülüyor, karar ve gerekçesi. Puan Tablosu anlatımına da iki satır düşer (inceleme ve karar). */
+function varAnlat(asama, V){
+  try{
+    const B = V.bilgi || {}, ad = _spkAd(B.p), ad2 = _spkAd(B.q), tk = (V.takim === 0 || V.takim === 1) ? _spkTakim(V.takim) : '', rk = (V.takim === 0 || V.takim === 1) ? _spkTakim(1 - V.takim) : '';
+    const KONU = { gol:'gol', penalti:'penaltı', kirmizi:'kırmızı kart' }[V.tur] || 'pozisyon';
+    const sp = function(m, tur){ spkSoyle('spiker', m, tur, true); };
+    const _VT = { gol:'Gol', penalti:'Penalti', kirmizi:'Kirmizi' }[V.tur] || 'Gol';   // (2026-11-02) kayıtlı seste VAR'ın her aşaması ve kararı ayrı tür
+    const yo = function(m, tur, ms){ setTimeout(function(){ try{ if (VAR && (VAR.aktif || asama === 'karar')) spkSoyle('yorumcu', m, tur, true); }catch(e){} }, ms || 2600); };
+    if (asama === 'bas'){
+      if (V.tur === 'gol'){
+        sp(_spkSec(['Dur bakalım! Hakem eliyle kulaklığını kapattı; VAR, ' + (ad ? ad + '\'ın ' : '') + 'golünü kontrol ediyor.',
+          'Gol sevinci yarıda kaldı! VAR odasından hakeme bir mesaj var; ' + (tk ? tk + '\'ın golü ' : 'gol ') + 'inceleniyor.',
+          'Bir dakika! Golün ardından VAR devreye girdi, hakem bekletiyor.']), 'varBas' + _VT);
+        yo(_spkSec(['Pas anında ofsayt olup olmadığına, öncesinde bir faul ya da elle oynama var mı ona bakıyorlar.',
+          'VAR şimdi atağın başından itibaren her şeyi inceleyecek: ofsayt, faul, elle oynama.',
+          'Bence ofsayt çizgisine bakıyorlar; çok ince bir pozisyon olabilir.']), 'varBasY');
+      } else if (V.tur === 'penalti'){
+        sp(_spkSec(['VAR devrede! ' + (ad ? ad + '\'ın ' : '') + 'düştüğü pozisyon penaltı mı, kontrol ediliyor.',
+          'Ceza sahasında bir temas vardı; hakem VAR\'dan gelecek bilgiyi bekliyor.', 'Penaltı itirazları yükseliyor ve VAR pozisyonu inceliyor!']), 'varBas' + _VT);
+        yo(_spkSec(['Temasın ceza sahası içinde mi dışında mı olduğuna ve ' + (ad2 ? ad2 + '\'ın ' : 'savunmacının ') + 'önce topa oynayıp oynamadığına bakılıyor.',
+          'Kritik soru şu: temas gerçekten düşürecek kadar var mıydı?', 'Bu açıdan bakınca bir temas var gibi; ama yeterli mi, göreceğiz.']), 'varBasY');
+      } else {
+        sp(_spkSec(['VAR devrede! ' + (ad ? ad + '\'ın ' : 'Bu ') + 'müdahalesi kırmızı kart açısından inceleniyor.',
+          'Sert bir müdahale oldu ve VAR kırmızı kart ihtimaline bakıyor.']), 'varBas' + _VT);
+        yo(_spkSec(['Müdahalenin sertliğine, ayağın yüksekliğine ve rakibin sağlığını tehlikeye atıp atmadığına bakılıyor.',
+          'Sarı mı kırmızı mı; hakemin karar vermesi için görüntüler çok önemli.']), 'varBasY');
+      }
+      try{ olayEkle('free_comment', B.p || null, { text:' VAR incelemesi: ' + ({ gol:'gol', penalti:'olası penaltı', kirmizi:'olası kırmızı kart' }[V.tur] || 'pozisyon')
+        + (ad ? ' (' + (B.p && B.p.ad || ad) + ')' : '') + ' kontrol ediliyor.', var:true }); }catch(e){}
+    } else if (asama === 'isaret'){
+      sp(_spkSec(['Hakem ekran işaretini yaptı; pozisyonu kendisi izleyecek, saha kenarındaki monitöre gidiyor!',
+        'Ve hakem dikdörtgeni çizdi: saha kenarı incelemesi! Monitöre koşuyor.', 'İnceleme hakeme bırakıldı; ekran işareti yapıp VAR monitörüne doğru gidiyor.']), 'varGit');
+    } else if (asama === 'izle'){
+      let m;
+      if (V.ofs) m = 'Çizgiler çekildi; ' + (ad || 'hücumcu') + (V.ofs.fark > 0 ? ' pas anında son savunmacının önünde görünüyor, fark çok ince.' : ' pas anında son savunmacının gerisinde görünüyor; çok yakın ama ofsayt yok gibi.');
+      else if (V.tur === 'gol') m = _spkSec(['Tekrarlarda atağın başını izliyoruz; hakem her açıya tek tek bakıyor.', 'Yavaş çekimde top ve oyuncuların konumu çok net görünüyor.', 'Hakem tekrarları dikkatle izliyor; karar her an açıklanabilir.']);
+      else if (V.tur === 'penalti') m = _spkSec(['Yavaş çekimde ' + (ad2 ? ad2 + '\'ın ' : 'savunmacının ') + 'ayağına bakıyoruz; temasın yeri belirleyici.', 'Farklı açılardan bakıldığında temas tartışmalı.', 'Hakem temas anını defalarca izliyor.']);
+      else m = _spkSec(['Müdahalenin anına bakıyoruz; krampon rakibin bacağına geliyor mu?', 'Yavaş çekimde müdahale daha da sert görünüyor.']);
+      yo(m, 'varIzle', 1200);
+    } else if (asama === 'karar'){
+      const ip = V.karar === 'iptal', n = V.neden ? V.neden.toLocaleLowerCase('tr-TR') : '';
+      let m, y;
+      if (V.tur === 'gol'){
+        m = ip ? 'Ve karar: gol iptal! Gerekçe ' + (n || 'ihlal') + '. ' + (tk ? tk + ' için büyük hayal kırıklığı!' : '')
+               : 'Hakem orta noktayı gösteriyor: gol geçerli! ' + (ad ? ad + '\'ın golü ' : 'Gol ') + 'yerinde kalıyor!';
+        y = ip ? (V.ofs ? 'Milimetrik bir ofsayt; çıplak gözle görülmesi imkânsızdı, VAR doğru tespit etti.' : 'Doğru karar bence; ' + (n || 'ihlal') + ' görüntülerde net seçiliyor.')
+               : 'İnceleme sonunda bir ihlal bulunmadı; ' + (rk ? rk + ' itiraz etse de ' : '') + 'gol temiz.';
+      } else if (V.tur === 'penalti'){
+        m = ip ? 'Hakem devam işareti yaptı: penaltı yok! Gerekçe ' + (n || 'temas yetersiz') + '.' : 'Ve hakem penaltı noktasını gösteriyor! VAR sonrası penaltı kararı!';
+        y = ip ? 'Görüntüler net: temas ceza sahasının dışında; doğru karar serbest vuruş.' : 'Görüntüler net: temas ceza sahasının içinde; ' + (ad2 ? ad2 + ' ' : 'savunmacı ') + 'gereksiz bir müdahale yaptı.';
+      } else {
+        m = ip ? 'Hakem kartını sarıya çeviriyor; ' + (n || 'müdahale kırmızı için yeterli görülmedi') + '.' : 'Kırmızı kart! ' + (ad ? ad + ' ' : 'Oyuncu ') + 'VAR incelemesinin ardından oyundan atılıyor!';
+        y = ip ? 'Sert ama kırmızılık değildi; hakem dengeli karar verdi.' : 'Bu müdahale kırmızı kartı hak ediyordu, rakibin sağlığını tehlikeye attı.';
+      }
+      const _kt = 'var' + _VT + (V.tur === 'gol' ? (ip ? 'Iptal' : 'Gecerli') : (ip ? 'Yok' : 'Var'));
+      if (_kt === 'varGolIptal' && V.ofs) SPK._vry = { taban:'varGolIptal', L:['ofsaytGolIptal'], t:Date.now() };   // ofsayttan iptal edilen gol (diyaloğu ayrı)
+      sp(m, _kt); yo(y, _kt + 'Y', 3600);
+      try{ const T = { gol:['gol geçerli','gol iptal'], penalti:['penaltı','penaltı yok'], kirmizi:['kırmızı kart','sarı karta çevrildi'] }[V.tur] || ['onay','değişti'];
+        olayEkle('free_comment', B.p || null, { text:' VAR kararı: ' + (ip ? T[1] : T[0]) + (ip && V.neden ? ' — ' + V.neden : '') + (V.ofs ? ' (' + (V.ofs.fark > 0 ? 'önde ' : 'geride ') + Math.max(0.05, Math.abs(V.ofs.fark)).toFixed(2) + ' m)' : ''), var:true }); }catch(e){}
+    }
+  }catch(e){ _sessiz(e, 'varAnlat', 'saha_ses'); }
+}
+/* ÖZETE VAR POZİSYONU (2026-10-12-G, kullanıcı: "özet görüntülerine VAR pozisyonları dahil olacak"). Karar açıklanınca incelenen
+   pozisyon "VAR" etiketiyle özete girer (gol geçerli kararında pozisyon zaten gol olarak girdiği için ayrıca eklenmez). */
+function varOzetKaydet(V){
+  /* (2026-10-12-J, kullanıcı: "özet izlerken VAR pozisyonları da eklenmeli"): gol geçerli kararı dahil HER VAR incelemesi
+     özete ayrı bir "VAR" anı olarak girer. */
+  const T = { gol:['Gol geçerli','Gol iptal'], penalti:['Penaltı','Penaltı yok'], kirmizi:['Kırmızı kart','Sarı karta çevrildi'] }[V.tur] || ['', ''];
+  const metin = (V.karar === 'iptal' ? T[1] : T[0]) + (V.karar === 'iptal' && V.neden ? ' · ' + V.neden : '');
+  const _n0 = OZET.anlar.length, _ts0 = Date.now();
+  ozetKaydet('var', metin, 0, (V.takim === 0 || V.takim === 1) ? V.takim : undefined);
+  /* VAR KAYDI - YÖNETİCİ İÇİN (2026-10-12-L, kullanıcı: "VAR kayıtları pozisyonun başından VAR kararı sonrasına kadar sesler
+     dahil yönetici için indirilecek"). Her incelemenin kaydı özetten AYRI tutulur (özette yer kalmasa ya da gol anı yerine
+     geçse de kaybolmaz), maç bitince sahaOdalar/var_{lig}_{maç} altına yüklenir. Kayıt numarası olay kaydına yazılır;
+     yönetici Skorlar → olay kaydında o satırdan izler ve sesli video olarak indirir. */
+  try{
+    const an = OZET.anlar[OZET.anlar.length - 1];
+    if (an && an.tur === 'var' && an.ts >= _ts0 - 50 && !window._sahaIzleModu){
+      const VK = window._varKayitlar = window._varKayitlar || [];
+      if (VK.length < 12){ an.kararTs = Date.now(); VK.push(an); V.kayitNo = VK.length - 1; }
+    }
+  }catch(e){}
+}
+const _varHedef = new THREE.Vector3();
+function varAdim(dt){
+  const V = VAR; V.t += dt;
+  /* (2026-10-12-J) KARAR ANI ÖZETE: inceleme sırasında oyun döngüsü kayıt almıyordu; özet/TV kaydı pozisyonun bittiği anda
+     kesiliyordu. Hakem sahaya dönüp kararı işaret ederken (oyuncular yerlerinde) özet tamponu kayda devam eder; böylece
+     özetteki VAR anı "pozisyonun başı → VAR kararı" olarak oynar. Top yerinden oynamadığı için kayıt kesintisiz birleşir. */
+  if (V.faz === 'karar'){
+    V._oztS = (V._oztS || 0) + dt;
+    if (V._oztS >= 0.1){ V._oztS = 0;
+      try{ const f = new Float32Array(3 + players.length*3); f[0] = ball.position.x; f[1] = ball.position.y; f[2] = ball.position.z;
+        players.forEach(function(p, i){ f[3+i*3] = p.obj.position.x; f[4+i*3] = p.obj.position.z; f[5+i*3] = p.obj.rotation.y; });
+        _oztKaydet(f); }catch(e){} }
+  }
+  try{ durma[devre] = (durma[devre] || 0) + dt * DURMA_OYUN_SN; }catch(e){}
+  bVel.set(0, 0, 0);
+  players.forEach(function(p){ if (p.dis) return; if (p.vel) p.vel.multiplyScalar(Math.pow(0.02, dt)); try{ insanAdim(p.obj.userData, dt, 0, true); }catch(e){} });
+  yanHakemler.forEach(function(y){ resmiHareket(y, y.obj.position.clone(), 0, dt, new THREE.Vector3(y.obj.position.x, 0, 0), true); });
+  const M = _varMon || varMonitorKur(), hp = hakem.obj.position;
+  if (V.faz === 'bekle'){
+    // Videodaki gibi: önce kollarla ekran işareti, ardından kulaklığı tutup VAR'ı dinler, sonra monitöre koşar.
+    resmiHareket(hakem, hp.clone(), 0, dt, ball.position, false);
+    if (!V._i1){ V._i1 = true; hakemIsaret('tv'); }
+    if (V.t >= 2.4 && !V._i2){ V._i2 = true; hakemIsaret('kulak', { sure:2.8 }); }
+    hakemIsaretAdim(dt);
+    if (V.t >= 5.2){ V.faz = 'git'; V.t = 0; varBantGoster('VAR Kontrolü', 'Hakem monitöre gidiyor'); varAnlat('isaret', V); }
+  } else if (V.faz === 'isaret'){
+    // Çağrıldığında: önce iki eliyle ekran (TV) işareti, sonra monitöre koşar (2026-10-12-G).
+    resmiHareket(hakem, hp.clone(), 0, dt, ball.position, false);
+    hakemIsaretAdim(dt);
+    if (V.t >= 2.2){ V.faz = 'git'; V.t = 0; varBantGoster('VAR Kontrolü', 'Hakem monitöre gidiyor'); }
+  } else if (V.faz === 'git'){
+    resmiHareket(hakem, M.durus, 6.8, dt, M.bak, false);
+    if (hp.distanceTo(M.durus) < 0.5 || V.t > 9){ if (V.t > 9){ hp.copy(M.durus); } V.faz = 'izle'; V.t = 0; varBantGoster('VAR Kontrolü', 'Hakem pozisyonu izliyor'); varAnlat('izle', V); }
+  } else if (V.faz === 'izle'){
+    resmiHareket(hakem, M.durus, 1.5, dt, M.bak, false);
+    if (!hakem._isaret || hakem._isaret.tur !== 'kulak') hakemIsaret('kulak', { sure:60, egil:true });
+    hakemIsaretAdim(dt);
+    if (V.ofs && !V._ofsKur){ V._ofsKur = true; varOfsGoster(V); }
+    if (!V._ekranAcik){ V._ekranAcik = true; varEkranAc(V); }
+    if (!V.ofs && V._geri) varTekrarAdim(V, dt);
+    if (V.t >= (V.ofs ? 6 : (V.kayit ? 7.2 : 4))){
+      varEkranKapat(V); hakem._isaret = null;
+      if (V.ofs) varOfsKaldir(V);
+      // İzledikten sonra sahaya döner: taç çizgisini ~3 m geçince durur, kararı orada açıklar (2026-10-12-G).
+      V.faz = 'don'; V.t = 0; V._don = new THREE.Vector3(M.obj.position.x + 1.2, 0, SAHA_YAN * (HWZ - 3));
+      varBantGoster('VAR Kontrolü', 'Hakem kararını açıklamak için sahaya dönüyor');
+    }
+  } else if (V.faz === 'don'){
+    resmiHareket(hakem, V._don, 5.5, dt, new THREE.Vector3(V._don.x, 0, 0), false);
+    if (hp.distanceTo(V._don) < 0.45 || V.t > 7){
+      if (V.t > 7) hp.copy(V._don);
+      V.faz = 'karar'; V.t = 0; sesDuduk(false);
+      const T = { gol:['GOL GEÇERLİ', 'GOL İPTAL'], penalti:['PENALTI', 'PENALTI YOK'], kirmizi:['KIRMIZI KART', 'SARI KARTA ÇEVRİLDİ'] }[V.tur] || ['KARAR', 'KARAR DEĞİŞTİ'];
+      varBantGoster(V.karar === 'iptal' ? T[1] : T[0], V.karar === 'iptal' ? (V.neden || 'Karar değişti') : ((V.bilgi && V.bilgi.onayAlt) || 'Karar onaylandı'), V.karar === 'iptal' ? 'iptal' : 'karar');
+      hakemIsaret('tv');
+      varAnlat('karar', V);
+    }
+  } else if (V.faz === 'karar'){
+    // 0-2,2 sn: ekran işareti; ardından kararın işareti (gol: orta nokta, iptal: kol havada, penaltı yok: "devam"),
+    // penaltı ve kartta işaret kararın uygulanmasıyla gelir (penaltı noktası / kart).
+    resmiHareket(hakem, V._don || hp.clone(), 0, dt, new THREE.Vector3(hp.x, 0, 0), false);
+    if (V.t >= 2.2 && !V._isaret2){
+      V._isaret2 = true;
+      if (V.tur === 'gol'){
+        if (V.karar === 'onay') hakemIsaret('nokta', { x:0, z:0 });
+        else if (V.ofs) hakemIsaret('kolUst');
+        else { const dA = (V.takim === 0 ? dirA : -dirA); hakemIsaret('nokta', { x:-dA * HLX, z:hp.z * 0.3 }); }   // savunan takımın hücum yönü
+      }
+      else if (V.tur === 'penalti' && V.karar === 'iptal') hakemIsaret('devam');
+    }
+    hakemIsaretAdim(dt);
+    const _bekle = (V.tur === 'gol' || (V.tur === 'penalti' && V.karar === 'iptal')) ? 3.8 : 2.4;
+    if (V.t >= _bekle){
+      try{ varOzetKaydet(V); }catch(e){}
+      const f = V.karar === 'iptal' ? V.iptal : V.onay;
+      VAR = { aktif:false, son:saat };
+      try{ olayKaydet('var', Object.assign({ konu:V.tur, karar:V.karar, neden:V.neden || '', fark:V.ofs ? +Math.max(0.05, V.ofs.fark).toFixed(2) : null }, V.kayitNo != null ? { kayitNo:V.kayitNo } : {})); }catch(e){}
+      setTimeout(function(){ varBantGoster(null); }, 1800);
+      try{ if (f) f(); }catch(e){ _sessiz(e, 'varKarar', 'saha_oynanis'); }
+      return;
+    }
+  }
+  // Kamera: bekleme sırasında olduğu yerde, sonra hakemi 3/4 açıyla izler.
+  if (V.faz === 'isaret'){ /* yerinde: kamera olduğu gibi */ }
+  else if (V.faz === 'izle' && V._geri && !V.ofs){ /* tekrar kamerası varTekrarAdim'da */ }
+  else if (V._ofsKam){
+    // Ofsayt kamerası: çizgilerin hizasında, yüksekten - çizgiler TV'deki gibi ekranda dik görünür.
+    const K = V._ofsKam;
+    _varHedef.set(K.x, 15, K.s * (HWZ + 13));
+    camera.position.lerp(_varHedef, Math.min(1, dt * 3));
+    if (!window._kamBak) window._kamBak = new THREE.Vector3();
+    window._kamBak.lerp(new THREE.Vector3(K.x, 0, K.z * 0.6), Math.min(1, dt * 3)); window._kamBakGecis = 1.2;
+    camera.lookAt(window._kamBak);
+  } else if (V.faz !== 'bekle'){
+    const kx = hp.x > 0 ? -1 : 1;
+    _varHedef.set(hp.x + kx * 5.2, 2.6, hp.z - SAHA_YAN * 6.2);
+    camera.position.lerp(_varHedef, Math.min(1, dt * 1.6));
+    if (!window._kamBak) window._kamBak = new THREE.Vector3();
+    window._kamBak.lerp(new THREE.Vector3(hp.x, 1.25, hp.z), Math.min(1, dt * 2.2)); window._kamBakGecis = 1.2;
+    camera.lookAt(window._kamBak);
+  }
+  hakem.golge.position.set(hp.x, 0.02, hp.z);
+}
+/* KURALLAR - IFAB OYUN KURALLARI 2025/26 + VAR PROTOKOLÜ (2026-11-20-G, kullanıcı: "bazı pozisyonlar VAR gerektiriyor fakat sistem
+   çağırmıyor"; "bazı futbol kuralları düzgün işlemiyor, detaylı bir kaynak araştır ve ona göre uygula").
+   KÖK SEBEP (VAR): hakem HER faulü kusursuz görüyordu; VAR'ın inceleyeceği "ciddi kaçırılan olay" (VAR protokolü) hiç oluşmuyordu - VAR yalnız
+   ince ofsayt, çizgiye yakın penaltı yeri ve sınırdaki kırmızı için çağrılıyordu. Golden önceki faul, verilmeyen penaltı, görülmeyen sert faul
+   ve asist yapan oyuncunun ofsaytı hiç incelenmiyordu.
+   ŞİMDİ: (1) Hakem, olaya uzaklığına göre bazen faulü görmez (en çok %22; sert faulde daha az) - oyun devam eder, olay kaydedilir.
+   (2) VAR, protokoldeki gibi yalnız maçı değiştiren durumlarda müdahale eder: kaçırılan faul CEZA SAHASINDAYSA (verilmeyen penaltı) ya da
+   kırmızılık (sert faul / gol fırsatını engelleme) ise oyun ilk nötr anda durdurulur ve inceleme yapılır; faul yapan takım 15 sn içinde (hücum
+   evresi) gol atarsa gol incelenir ve iptal edilir. Asist yapan oyuncunun ofsaytı da gol incelemesine eklendi.
+   KÖK SEBEP (kural): kart yalnız zarla belirleniyordu; "bariz gol fırsatını engelleme" (DOGSO) ve "umut vadeden atağı durdurma" (SPA) yoktu.
+   ŞİMDİ (Kural 12): DOGSO ceza sahası dışında doğrudan kırmızı; ceza sahasında topa oynama girişimiyle (kayarak/ayakta müdahale) sarı kart +
+   penaltı; SPA sarı kart. Kalecinin topu elinde 8 sn'den fazla tutması rakibe korner (Kural 12.3, 2025/26). */
+var _kacan = null;
+function dogsoMu(m, i){
+  try{
+    if (!m || !i || m.team === i.team) return null;
+    var sah = topSahibi(), topuVar = sah === m || (sonDokunanOyuncu === m && m.obj.position.distanceTo(ball.position) < 1.8);
+    if (!topuVar) return null;
+    var d = m.dir, gx = d * HLX, mx = m.obj.position.x, mz = m.obj.position.z, uzak = Math.hypot(gx - mx, mz);
+    var arada = players.filter(function(q){ return q.team === i.team && q !== i && !q.dis && (q.obj.position.x - mx) * d > -0.5 && Math.abs(q.obj.position.z - mz) < 9 + Math.abs(q.obj.position.x - mx) * 0.2; }).length;
+    var yon = m.vel ? (m.vel.x * d) / Math.max(0.5, Math.hypot(m.vel.x, m.vel.z)) : 0;
+    if (uzak < 25 && Math.abs(mz) < 17 && arada <= 1 && yon > -0.2) return 'dogso';     // kaleye yakın, merkezde, önünde (kaleci dahil) en çok 1 savunmacı
+    if (uzak < 40 && arada <= 3 && yon > 0.3) return 'spa';
+    return null;
+  }catch(e){ return null; }
+}
+function faul(magdur, ihlalci, agir){
+  // (2026-11-20-G) HAKEM GÖREMEDİ: uzaktaki olayı bazen kaçırır (VAR'ın inceleyeceği "ciddi kaçırılan olay" bu şekilde oluşur)
+  try{
+    if (ihlalci && magdur && !magdur.dis && !_antrenmanModu() && varUygun() && !avantaj){
+      var _hp = hakem.obj.position, _uz = Math.hypot(magdur.obj.position.x - _hp.x, magdur.obj.position.z - _hp.z);
+      var _pk = Math.max(0, Math.min(0.22, (_uz - 10) / 60)) * (agir ? 0.6 : 1);
+      if (Math.random() < _pk){
+        var _d = magdur.dir, _x = magdur.obj.position.x, _z = magdur.obj.position.z;
+        _kacan = { m:magdur, i:ihlalci, agir:!!agir, x:_x, z:_z, takim:magdur.team, saat:saat, kutuda:(_x * _d > HLX - 16.5 && Math.abs(_z) < 20.15), dogso:dogsoMu(magdur, ihlalci) };
+        try{ if (magdur.obj.userData.hazirModel) modelTekSefer(magdur.obj.userData, 'dusme', 1.1); }catch(e){}
+        return;
+      }
+    }
+  }catch(e){ _sessiz(e, 'faul:kacan', 'saha_oynanis'); }
+  const _dg = dogsoMu(magdur, ihlalci);
+  faulCd = 8;
+  try{ if(Math.random() < (agir ? 0.12 : 0.035) + ((magdur && magdur.kond < 45) ? 0.03 : 0)) setTimeout(function(){ sakatlikVer(magdur); }, 900); }catch(e){self.__ds&&self.__ds(24464,e)}
+  try{ if(magdur && magdur.obj && magdur.obj.userData.hazirModel) modelTekSefer(magdur.obj.userData, 'dusme', 1.1); }catch(e){self.__ds&&self.__ds(24465,e)}
+  const ist = (magdur.team === 0 ? istat.b : istat.a);   // faul rakibin hanesine
+  try{ if(ihlalci) _oyI(ihlalci).faul++; }catch(_o){}
+  ist.faul++;
+  try{ spk('faul', { p:magdur, ihlalci:ihlalci }); }catch(e){self.__ds&&self.__ds(24469,e)}
+  const x = magdur.obj.position.x, z = magdur.obj.position.z, d = magdur.dir;
+  const _icGercek = (x*d > HLX - 16.5 && Math.abs(z) < 20.15);
+  /* VAR KARARLARI (2026-10-18-B, kullanıcı: "VAR çok basit pozisyonlar için bile devreye giriyor; sadece kritik pozisyonlarda gidilmeli
+     ve bazen yanlış kararlar veriyor, bunu önle"). KÖK SEBEP: VAR'a gitmek de VAR'ın kararı da ZAR ATIŞIYDI: golların %30'u, penaltıların
+     %55'i, kırmızıların %60'ı rastgele incelemeye gidiyor; kararın iptal olup olmayacağı da yine rastgele seçiliyordu (%22-30). Net bir
+     penaltı "temas yok" denip iptal edilebiliyor, iptal edilen penaltının yerine kale vuruşu veriliyordu.
+     ŞİMDİ VAR yalnızca GERÇEKTEN tartışmalı pozisyona gider ve kararı ölçülen gerçeğe göre verir:
+     • Gol: golcünün son pas anındaki konumu ofsayt çizgisinin önündeyse ya da 0,6 m'den az gerisindeyse; karar çizgi farkından.
+     • Penaltı: faul ceza sahası çizgisine 1 m'den yakınsa hakem yanılabilir (yerini yanlış görebilir); hakem yanıldıysa VAR faulün
+       GERÇEK yerine göre düzeltir (dışarıdaysa penaltı yerine faulün olduğu yerden serbest vuruş, içerideyse penaltı). Hakem doğru
+       gördüyse VAR'a gidilmez.
+     • Kırmızı: yalnızca sertliği sınırda olan müdahale incelenir; ölçülen sertlik eşiğin altındaysa sarıya çevrilir.
+     VAR kapalıysa hakemin (yanılmış olabilecek) kararı geçerli olur. */
+  const _sinirM = (function(){ var px = x*d, bx = HLX - 16.5, az = Math.abs(z);
+    if (_icGercek) return Math.min(px - bx, 20.15 - az);
+    if (az < 20.15) return bx - px; if (px > bx) return az - 20.15; return Math.hypot(bx - px, az - 20.15); })();
+  const _hakemIc = (ihlalci && _sinirM < 1.0 && Math.random() < 0.35) ? !_icGercek : _icGercek;
+  if (ihlalci && _hakemIc !== _icGercek && varUygun()){
+    sesDuduk(false);
+    const _mt0 = magdur.team, _fx = Math.max(-HLX+3, Math.min(HLX-3, x)), _fz = Math.max(-HWZ+2, Math.min(HWZ-2, z));
+    if (_hakemIc){       // hakem penaltı verdi, faul dışarıda
+      olayMesaj('PENALTI', 'Hakem noktayı gösterdi', 1500);
+      varBaslat('penalti', null, function(){
+        olayEkle('foul', ihlalci, { player2: magdur.ad||'' }); kartVer(ihlalci, agir);
+        olayMesaj('PENALTI YOK', 'Faul ceza sahası dışında · serbest vuruş', 2000);
+        duranBaslat('serbest', _mt0, _fx, _fz);
+      }, null, { karar:'iptal', neden:'Faul ceza sahası dışında' }, { p:magdur, q:ihlalci, takim:_mt0 });
+    } else {             // hakem serbest vuruş verdi, faul içeride
+      olayMesaj('', 'Faul — serbest vuruş', 1200);
+      varBaslat('penalti', function(){
+        olayEkle('pen_awarded', ihlalci, { player2: magdur.ad||'' }); kartVer(ihlalci, agir);
+        olayMesaj('PENALTI', 'VAR: faul ceza sahası içinde', 2000);
+        duranBaslat('penalti', _mt0, d*(HLX-11), 0);

@@ -1,0 +1,9 @@
+{
+ "baglam": [
+  "saha/kural-kok-1.txt",
+  "saha/kural-godot-1.txt"
+ ],
+ "resim": [],
+ "gorev": "Sen SAHA futbol oyununun denetçisisin. KÖK = eski oyun (saha.html, JavaScript), Godot = yeni sürüm. Yalnız oyun motoru değişiyor; oynanış, kural ve sayılar aynı kalmalı. AZAT sıkı denetim istiyor.\nBölüm: TOP, KONTROL, KALECİ, MÜDAHALE. KÖK'teki her kuralı, eşiği ve özel durumu Godot'taki karşılığıyla tek tek karşılaştır: eksik kural, farklı sayı, ters koşul, yalnız tek takıma uygulanan işlem, devre arasından sonra bozulan yön ara. Bulgu biçimi: [ÖNEM 1/2/3] başlık | KÖK satır ya da işlev | Godot işlev | oyuncu ne görür. ÖNEM 1 oyunu bozar, 2 görülür fark, 3 küçük. Kodla gösteremediğini 'emin değilim' diye ayır. KÖK'te hiç çalışmayan (erken return ile kapatılmış) kodu eksik sayma. Verilmeyen işlev için 'yok' deme, 'verilmedi' de. En önemliler önce. Son satır: KURAL1: ONAY/RET.",
+ "cikti": "saha/cevap/kural1-tur1.md"
+}
