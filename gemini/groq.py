@@ -33,9 +33,9 @@ def denet(m):
     if not KEY: return ""
     c = cevap("Aşağıda bir futbol oyununda ZATEN OLAN özellikler ve bir mesaj var.\n\n=== OLANLAR ===\n" + oyun.liste() + "\n\n=== MESAJ ===\n" + m + """
 
-Mesaj yeni bir özellik öneriyorsa: listede AMACI aynı olan, onu kapsayan ya da çok benzeyen bir madde var mı? Sıkı davran; adı farklı ama işlevi benzer olan da vardır. AZAT'ın kararlarına aykırıysa onu da var say. Fikrin kendisini ve listedeki en yakın maddeyi yaz.
-YALNIZ şu JSON: {"oneri": true/false, "fikir": "...", "en_yakin": "...", "var": true/false}""")
-    try: j = json.loads(re.search(r"\{.*\}", c, re.S).group(0)); print("DENETIM", j); return f"{j['fikir']} (oyunda olan: {j['en_yakin']})"[:220] if j.get("oneri") and j.get("var") else ""
+Mesajda önerilen HER yeni özellik için ayrı ayrı: listede AMACI aynı olan, onu kapsayan ya da çok benzeyen bir madde var mı? Sıkı davran; adı farklı ama işlevi benzer olan da vardır. AZAT'ın kararlarına aykırıysa onu da var say.
+YALNIZ şu JSON: {"oneriler": [{"fikir": "...", "en_yakin": "listedeki en yakın madde", "var": true/false}]} (öneri yoksa boş liste)""")
+    try: j = json.loads(re.search(r"\{.*\}", c, re.S).group(0)); print("DENETIM", j); return "; ".join(f"{x['fikir']} (oyunda olan: {x['en_yakin']})"[:200] for x in j["oneriler"] if x.get("var"))
     except Exception: print("DENETIM okunamadı", c[:200]); return ""
 if __name__ == "__main__":
     Y = [y for s in json.loads(gh(f"repos/{REPO}/issues/{NO}/comments?per_page=100", "--paginate", "--slurp")) for y in s][-8:]
@@ -55,7 +55,7 @@ Son mesaja vereceğin cevabı düşün. Oyunun kodunda arama yapabilirsin. YALNI
         m = cevap(BAS + "\n\n=== SOHBETİN SONU ===\n" + "\n\n".join(S[-3:]) + "\n\n=== TASLAĞIN ===\n" + taslak + "\n\n=== OYUNUN GÜNCEL KODUNDA ARAMA SONUÇLARI ===\n" + (bulgu or "arama yok") + """
 
 Taslakta yeni bir özellik öneriyorsan ve arama sonuçları bunun oyunda zaten olduğunu gösteriyorsa yalnız şunu yaz: VAR: <fikir>
-Yoksa son mesaja cevabını yaz: Türkçe, sohbet dilinde, en fazla 90 kelime. Yapılmamış işi yapılmış gibi yazma, denetim kararı verme. Katılmıyorsan açıkça söyle.""")
+Yoksa son mesaja cevabını yaz: Türkçe, sohbet dilinde, en fazla 90 kelime (AZAT detay ya da birden çok öneri isterse en fazla 220). Yapılmamış işi yapılmış gibi yazma, denetim kararı verme. Katılmıyorsan açıkça söyle.""")
         v = m[4:].strip()[:160] if m.startswith("VAR:") else denet(m)
         if not v: break
         red.append(v)
