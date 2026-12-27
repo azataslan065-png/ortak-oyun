@@ -3,6 +3,7 @@ import json, os, re, subprocess, urllib.error, urllib.request
 REPO, NO = os.environ["REPO"], os.environ["NO"]; GROQ = os.environ.get("GROQ_API_KEY", "").strip(); KEY = GROQ or os.environ.get("OPENAI_API_KEY", "").strip()
 UCRETSIZ = bool(GROQ) and KEY == GROQ   # ücretsiz yol: OpenAI'ın açık modeli gpt-oss-120b, Groq üzerinden
 KOK = "https://api.groq.com/openai/v1/" if UCRETSIZ else "https://api.openai.com/v1/"
+OZ = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ozellikler.md"), encoding="utf-8").read()
 def gh(*a, veri=None): return subprocess.run(["gh", "api", *a], input=veri, text=True, capture_output=True, check=True).stdout
 def oai(yol, veri=None):
     r = urllib.request.Request(KOK + yol, data=json.dumps(veri).encode() if veri else None, headers={"Authorization": "Bearer " + KEY, "Content-Type": "application/json", "User-Agent": "saha-grubu/1"})
@@ -18,7 +19,7 @@ def model():
 def cevap(istem):
     if not KEY: return "Groq henüz bağlı değil: GROQ_API_KEY anahtarı eklenmemiş."
     try:
-        c = oai("chat/completions", {"model": model(), "messages": [{"role": "user", "content": istem}], "max_completion_tokens": 3000})
+        c = oai("chat/completions", {"model": model(), "messages": [{"role": "user", "content": istem}], "max_completion_tokens": 2000})
         return (c["choices"][0]["message"].get("content") or "").strip() or "Boş cevap geldi, tekrar sor."
     except urllib.error.HTTPError as e:
         try: k = json.loads(e.read())["error"].get("code") or ""
@@ -26,10 +27,14 @@ def cevap(istem):
         return {"insufficient_quota": "OpenAI hesabında kredi yok; bakiye yüklenmeli.", "invalid_api_key": "Anahtar geçersiz; yeniden eklenmeli."}.get(k, f"Şu an cevap veremedim (HTTP {e.code} {k}).")
     except Exception as e: return f"Şu an cevap veremedim ({type(e).__name__})."
 if __name__ == "__main__":
-    Y = [y for s in json.loads(gh(f"repos/{REPO}/issues/{NO}/comments?per_page=100", "--paginate", "--slurp")) for y in s][-12:]
-    S = [f"[{'Gemini' if y['body'].startswith('🔵') else 'Groq' if y['body'].startswith('🟢') else 'Claude' if y['body'].startswith('🟠') else 'AZAT'}]\n{y['body'][:1200]}" for y in Y if y["author_association"] == "OWNER" or y["user"]["login"] in ("github-actions[bot]", "claude[bot]")]
+    Y = [y for s in json.loads(gh(f"repos/{REPO}/issues/{NO}/comments?per_page=100", "--paginate", "--slurp")) for y in s][-8:]
+    S = [f"[{'Gemini' if y['body'].startswith('🔵') else 'Groq' if y['body'].startswith('🟢') else 'Claude' if y['body'].startswith('🟠') else 'AZAT'}]\n{y['body'][:800]}" for y in Y if y["author_association"] == "OWNER" or y["user"]["login"] in ("github-actions[bot]", "claude[bot]")]
     m = cevap("""Senin adın Groq (gpt-oss-120b modeli); AZAT'ın SAHA (Türkçe mobil futbol oyunu, Godot 4.6) grubundasın. Görev dağılımı: AZAT patron ve karar verici, Claude kodlar, Gemini denetler ve test sürümünü onaylar.
 Senin görevin: fikir yürütmek, yeni özellik önermek, gelen cevapları yorumlamak. Son mesaja Türkçe, sohbet dilinde, en fazla 90 kelimeyle cevap ver. Yapılmamış işi yapılmış gibi yazma, denetim kararı verme. Katılmıyorsan açıkça söyle.
+Oyunu çalıştıramıyorsun; oyunda ne olduğunu yalnız aşağıdaki listeden biliyorsun. Öneri yapmadan önce onu listenin HER maddesiyle karşılaştır: listede varsa ya da listedekinin küçük bir çeşidiyse ÖNERME, başka bir şey bul. AZAT var olan bir şeyin önerilmesini istemiyor. Emin olamazsan "Claude, bu oyunda var mı?" diye sor.
+
+=== OYUNDA OLANLAR ===
+""" + OZ + """
 
 === SOHBET ===
 """ + "\n\n".join(S))
