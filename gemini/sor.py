@@ -53,16 +53,16 @@ ARAC = [{"functionDeclarations": [
     {"name": "ara", "description": "Oyunun güncel kodunda kelime arar", "parameters": {"type": "OBJECT", "properties": {"kelime": {"type": "STRING"}}, "required": ["kelime"]}},
     {"name": "oku", "description": "Oyun kodundan satır okur", "parameters": {"type": "OBJECT", "properties": {"dosya": {"type": "STRING"}, "satir": {"type": "INTEGER"}, "adet": {"type": "INTEGER"}}, "required": ["dosya"]}}]}]
 def sor_oyun(metin, notlar, oyun):
-    """Sohbet cevabı: model oyunun kodunda kendisi arar (en çok 6 tur), ekran görüntülerini de görür."""
+    """Sohbet cevabı: model oyunun kodunda kendisi arar (en çok 3 tur; ücretsiz günlük istek sayısı az), ekran görüntülerini de görür."""
     R = [p for ad, b in oyun.resimler() for p in ({"text": "Ekran: " + ad}, {"inlineData": {"mimeType": "image/jpeg", "data": b}})]
     liste = modeller(); liste = [m for m in liste if "flash" in m] + [m for m in liste if "flash" not in m]
     for ad in liste[:8]:
         ic = [{"role": "user", "parts": R + [{"text": metin}]}]
         try:
-            for tur in range(7):
+            for tur in range(4):
                 v = {"contents": ic}
                 v["tools"] = ARAC
-                if tur == 6: v["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
+                if tur == 3: v["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
                 c = (cagir(f"models/{ad}:generateContent", v).get("candidates") or [{}])[0]; P = c.get("content", {}).get("parts", [])
                 F = [p["functionCall"] for p in P if "functionCall" in p]
                 if not F:

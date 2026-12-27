@@ -28,6 +28,15 @@ def cevap(istem, deneme=0):
         except Exception: k = ""
         return {"insufficient_quota": "OpenAI hesabında kredi yok; bakiye yüklenmeli.", "invalid_api_key": "Anahtar geçersiz; yeniden eklenmeli."}.get(k, f"Şu an cevap veremedim (HTTP {e.code} {k}).")
     except Exception as e: return f"Şu an cevap veremedim ({type(e).__name__})."
+def denet(m):
+    """Mesajda yeni özellik önerisi varsa oyunda zaten olup olmadığına ayrıca bakar. Varsa hangi özellik olduğunu, yoksa "" döndürür."""
+    if not KEY: return ""
+    c = cevap("Aşağıda bir futbol oyununda ZATEN OLAN özellikler ve bir mesaj var.\n\n=== OLANLAR ===\n" + oyun.liste() + "\n\n=== MESAJ ===\n" + m + """
+
+Mesaj yeni bir özellik öneriyorsa: listede AMACI aynı olan, onu kapsayan ya da çok benzeyen bir madde var mı? Sıkı davran; adı farklı ama işlevi benzer olan da vardır. AZAT'ın kararlarına aykırıysa onu da var say. Fikrin kendisini ve listedeki en yakın maddeyi yaz.
+YALNIZ şu JSON: {"oneri": true/false, "fikir": "...", "en_yakin": "...", "var": true/false}""")
+    try: j = json.loads(re.search(r"\{.*\}", c, re.S).group(0)); print("DENETIM", j); return f"{j['fikir']} (oyunda olan: {j['en_yakin']})"[:220] if j.get("oneri") and j.get("var") else ""
+    except Exception: print("DENETIM okunamadı", c[:200]); return ""
 if __name__ == "__main__":
     Y = [y for s in json.loads(gh(f"repos/{REPO}/issues/{NO}/comments?per_page=100", "--paginate", "--slurp")) for y in s][-8:]
     S = [f"[{'Gemini' if y['body'].startswith('🔵') else 'Groq' if y['body'].startswith('🟢') else 'Claude' if y['body'].startswith('🟠') else 'AZAT'}]\n{y['body'][:800]}" for y in Y if y["author_association"] == "OWNER" or y["user"]["login"] in ("github-actions[bot]", "claude[bot]")]
@@ -47,8 +56,9 @@ Son mesaja vereceğin cevabı düşün. Oyunun kodunda arama yapabilirsin. YALNI
 
 Taslakta yeni bir özellik öneriyorsan ve arama sonuçları bunun oyunda zaten olduğunu gösteriyorsa yalnız şunu yaz: VAR: <fikir>
 Yoksa son mesaja cevabını yaz: Türkçe, sohbet dilinde, en fazla 90 kelime. Yapılmamış işi yapılmış gibi yazma, denetim kararı verme. Katılmıyorsan açıkça söyle.""")
-        if not m.startswith("VAR:"): break
-        red.append(m[4:].strip()[:120])
+        v = m[4:].strip()[:160] if m.startswith("VAR:") else denet(m)
+        if not v: break
+        red.append(v)
     else: m = "Aklıma gelen fikirlere oyunda baktım, hepsi zaten var: " + "; ".join(red) + ". Var olan bir şeyi önermiyorum; farklı bir konu söylersen ona bakayım."
     print(oyun.surum(), "| taslak:", taslak, "| elenen:", red, "\n", bulgu)
     gh(f"repos/{REPO}/issues/{NO}/comments", "--input", "-", veri=json.dumps({"body": "🟢 **Groq**\n\n" + m}))
