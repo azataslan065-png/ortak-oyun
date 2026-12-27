@@ -33,7 +33,7 @@ def denet(m):
     if not KEY: return ""
     c = cevap("Aşağıda bir futbol oyununda ZATEN OLAN özellikler ve bir mesaj var.\n\n=== OLANLAR ===\n" + oyun.liste() + "\n\n=== MESAJ ===\n" + m + """
 
-Mesajda önerilen HER yeni özellik için ayrı ayrı: listede AMACI aynı olan, onu kapsayan ya da çok benzeyen bir madde var mı? Sıkı davran; adı farklı ama işlevi benzer olan da vardır. AZAT'ın kararlarına aykırıysa onu da var say.
+Mesajda önerilen HER yeni özellik için ayrı ayrı: listede AMACI aynı olan, onu kapsayan ya da çok benzeyen bir madde var mı? Ölçüt: oyuncu bu işi bugün oyunda yapabiliyor mu? Yapabiliyorsa adı farklı olsa da var: true. Yalnız aynı konuya değiyorsa (örneğin yöneticinin yaptığı bir işi oyuncuya açmak) var: false. AZAT'ın kararlarına aykırıysa var: true.
 YALNIZ şu JSON: {"oneriler": [{"fikir": "...", "en_yakin": "listedeki en yakın madde", "var": true/false}]} (öneri yoksa boş liste)""")
     try: j = json.loads(re.search(r"\{.*\}", c, re.S).group(0)); print("DENETIM", j); return "; ".join(f"{x['fikir']} (oyunda olan: {x['en_yakin']})"[:200] for x in j["oneriler"] if x.get("var"))
     except Exception: print("DENETIM okunamadı", c[:200]); return ""
