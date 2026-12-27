@@ -6,7 +6,7 @@ API = "https://generativelanguage.googleapis.com/v1beta/"
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 DURUM = pathlib.Path("gemini/durum.md")
 
-BEKLE = 400
+BEKLE = 240
 def cagir(yol, veri=None):
     r = urllib.request.Request(API + yol, data=json.dumps(veri).encode() if veri else None,
         headers={"x-goog-api-key": KEY, "Content-Type": "application/json"})
