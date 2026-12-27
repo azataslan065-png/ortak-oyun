@@ -4256,10 +4256,13 @@ func _cik_sor():
 
 # ── OYUNCU DEĞİŞİKLİĞİ ──
 func degisim(geri: Callable):
-	_geri = geri; _sec_saha = null; _sec_yedek = -1
+	_geri = geri; _sec_saha = null; _sec_yedek = -1; _kay = [0, 0]
 	_degisim_ciz("")
 
+var _kay := [0, 0]   # listelerin kaydırma yeri: seçim yapınca liste en üste dönmesin
+var _kay_k := [null, null]
 func _degisim_ciz(mesaj: String):
+	for i in 2: if is_instance_valid(_kay_k[i]) and _sec_saha != null or _sec_yedek >= 0: if is_instance_valid(_kay_k[i]): _kay[i] = _kay_k[i].scroll_vertical
 	var bekleyen: Array = ana.deg_kuyruk.filter(func(k): return k.p.takim == ana.benim_no())
 	var tk: int = ana.benim_no(); var kalan: int = ana.deg_hak[tk] - bekleyen.size()
 	var v := _cerceve("Oyuncu değişikliği · kalan hak %d" % kalan, 860)
@@ -4272,7 +4275,7 @@ func _degisim_ciz(mesaj: String):
 	var sl := VBoxContainer.new(); sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sk.add_child(sl)
 	for o in (ana.ev if tk == 1 else ana.dep):
 		if o.dis or bekleyen.any(func(k): return k.p == o): continue
-		var b := _buton("%s  %s%s" % [o.forma_no, o.ad if o.ad != "" else "Oyuncu", "  ▮" if o.sari > 0 else ""], o == _sec_saha, func(): _sec_saha = o; _degisim_ciz(""), 15)
+		var b := _buton("%s  %s%s%s" % [o.forma_no, o.ad if o.ad != "" else "Oyuncu", "  · " + String(veri_mevki(o)) if veri_mevki(o) != "" else "", "  ▮" if o.sari > 0 else ""], o == _sec_saha, func(): _sec_saha = o; _degisim_ciz(""), 15)
 		sl.add_child(b)
 	var sag := VBoxContainer.new(); sag.size_flags_horizontal = Control.SIZE_EXPAND_FILL; h.add_child(sag)
 	sag.add_child(_e("GİRECEK (kulübe)", 13, SOLUK))
@@ -4285,6 +4288,8 @@ func _degisim_ciz(mesaj: String):
 		var ii := i
 		sr.add_child(_buton("%s  %s  · %s" % [p.get("no", ""), p.get("ad", ""), p.get("mevki", "")], i == _sec_yedek, func(): _sec_yedek = ii; _degisim_ciz(""), 15))
 	if mesaj != "": v.add_child(_e(mesaj, 15, KIRMIZI))
+	_kay_k = [sk, sk2]; var ky := _kay.duplicate()
+	(func(): await get_tree().process_frame; for i in 2: if is_instance_valid([sk, sk2][i]): [sk, sk2][i].scroll_vertical = ky[i]).call()
 	var alt := HBoxContainer.new(); alt.add_theme_constant_override("separation", 10); v.add_child(alt)
 	degisimde = true
 	var b1 := _buton("← Geri", false, func(): _geri.call()); b1.size_flags_horizontal = Control.SIZE_EXPAND_FILL; alt.add_child(b1)
@@ -4292,6 +4297,7 @@ func _degisim_ciz(mesaj: String):
 	b2.disabled = _sec_saha == null or _sec_yedek < 0 or kalan <= 0
 	alt.add_child(b2)
 
+func veri_mevki(o) -> String: var h = ana.veri.havuz.get(o.havuz_id) if String(o.havuz_id) != "" else null; return String(h.get("mevki", "")) if h is Dictionary else ""
 func _degistir():
 	if ana.ag_rol == "konuk": ana.konuk_degisim(_sec_saha, ana.yedekler[-1][_sec_yedek]); _geri.call(); return
 	var h: String = ana.degisim_iste(_sec_saha, _sec_yedek)
@@ -4517,6 +4523,7 @@ var _duzen_tmp := {}
 var _surukle := ""
 signal duzen_bitti(kaydet: bool, veri: Dictionary)
 const DUZEN_OGELER := ["stick", "sut", "pas", "kos", "mud", "kay"]      # maç içi kamera düğmesi (saha.html kamBtn / V tuşu)
+var var_kutu := "VAR"
 var var_bant := ""          # adım 8d: VAR bandı (skorun altında)
 var var_alt := ""
 var var_renk := Color("#8b5cf6")
@@ -4850,7 +4857,7 @@ func _draw():
 		var br := Rect2(Vector2((size.x - bw) * 0.5, 62 * o), Vector2(bw, 52 * o))
 		draw_rect(br, Color(0.04, 0.05, 0.08, 0.9))
 		draw_rect(Rect2(br.position, Vector2(56 * o, br.size.y)), var_renk)
-		draw_string(_font, br.position + Vector2(8 * o, 33 * o), "VAR", HORIZONTAL_ALIGNMENT_CENTER, 40 * o, int(17 * o), Color.WHITE)
+		draw_string(_font, br.position + Vector2(8 * o, 33 * o), var_kutu, HORIZONTAL_ALIGNMENT_CENTER, 40 * o, int(17 * o), Color.WHITE)
 		draw_string(_font, br.position + Vector2(68 * o, 23 * o), var_bant, HORIZONTAL_ALIGNMENT_LEFT, -1, bs, Color.WHITE)
 		draw_string(_font, br.position + Vector2(68 * o, 42 * o), var_alt, HORIZONTAL_ALIGNMENT_LEFT, -1, as_, Color(1, 1, 1, 0.72))
 	# penaltı atışları tablosu (saha.html penTablo): ekranın üstünde ortada
@@ -6022,7 +6029,7 @@ func _process(dt: float):
 var _tazele_t := 90.0
 func _tazele():   # kökte canlı dinlenen seyrek değişen veriler: aktif lig ve takımlar, geri bildirim yanıtı, sürüm notları
 	if veri.durum != "hazir": return
-	if await veri.lig_tazele() and ana.menu and not ana.oyun_acik: ana.menu.tazele()
+	if await veri.lig_tazele() and ana.menu and not ana.oyun_acik: ana.menu.tazele_arka()
 	if ana.menu: ana.menu.ek.gb_yanit(true)
 	_surum_notlari()
 func _surum_notlari():
@@ -6055,7 +6062,7 @@ func gunluk_odul():
 		g[P + "para"] = {".sv": {"increment": tutar}}; g[P + "paraKanit"] = {"tur": "gunluk", "ref": "gunluk_" + bg, "tutar": tutar, "ts": ts}
 	if await veri._guncelle(g):
 		veri.kayit["gunluk"] = {"son": bg, "gun": gn, "seri": seri, "tutar": tutar}; veri.kayit["para"] = float(veri.kayit.get("para", 0)) + tutar
-		if ana.menu: ana.menu.tazele()
+		if ana.menu: ana.menu.tazele_arka()
 		bildir("Günlük giriş ödülü · %d. gün · +%d SL" % [seri, tutar])
 	else: kayit("saha_ag", "veri", "gunlukOdul: yazılamadı", {"anlami": "Günlük ödül yatırılamadı."})
 
@@ -6388,6 +6395,468 @@ static func uret(ust: Node, veri_: Dictionary) -> Image:
 	await ust.get_tree().process_frame; await RenderingServer.frame_post_draw; await RenderingServer.frame_post_draw
 	var im := vp.get_texture().get_image(); vp.queue_free(); return im
 
+##### GODOT: scripts/stadyum.gd
+# STADYUM (saha.html _stadInsa'dan dışa aktarılan geometri: assets/stad/*.res): 5 stat — tarafsız Saha Stadyum ve dört kulüp stadı.
+# Seyirci, LED bantları, kenar panoları ve dev ekranlar gölgelendiriciyle; renkler maçın takımlarından gelir. Bir stat ~8 çizim çağrısı.
+extends Node3D
+const T := preload("res://scripts/tema.gd")
+const TEMALAR := {"notr": "Saha Stadyum", "azatspor": "Azatspor Arena", "fehimspor": "Fehimspor Stadı", "mazlumsp": "Mazlumsp Stadı", "naimspor": "Naimspor Stadı"}
+var tema := ""
+var ag: MeshInstance3D
+var tribun_mat := []
+var led_mat := []
+var duz_mat: ShaderMaterial
+var isik_mat: ShaderMaterial
+var atlas_vp: SubViewport
+var ekran_vp: SubViewport
+var _kod := ["AZA", "FEH"]
+var _bayrak := []
+var _cosku := 0.15
+var _cosku_t := 0.0
+var _e_skor: Label; var _e_sure: Label; var _e_kod: Array = []
+
+static func takim_temasi(ad: String) -> String:   # saha.html _stadTakimTema
+	var a := ad.to_lower().replace(" ", "").replace("ı", "i")
+	for x in [["azatspor", "azatspor"], ["fehimspor", "fehimspor"], ["mazlumsp", "mazlumsp"], ["naimspor", "naimspor"]]: if a.contains(x[0]): return x[1]
+	return "notr"
+
+func _ready():
+	ag = MeshInstance3D.new(); ag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(ag)
+	duz_mat = _renk_mat(false); isik_mat = _renk_mat(true)
+	atlas_vp = SubViewport.new(); atlas_vp.size = Vector2i(2048, 288); atlas_vp.disable_3d = true; atlas_vp.render_target_update_mode = SubViewport.UPDATE_ONCE; add_child(atlas_vp)
+	ekran_vp = SubViewport.new(); ekran_vp.size = Vector2i(512, 320); ekran_vp.disable_3d = true; ekran_vp.render_target_update_mode = SubViewport.UPDATE_ONCE; add_child(ekran_vp)
+	_ekran_kur(); _bayraklar(); kur("notr")
+	var ty := Label3D.new(); ty.text = "SOYUNMA ODASI"; ty.font = T.Y9; ty.font_size = 64; ty.pixel_size = 0.0052; ty.modulate = Color("#161a20"); ty.outline_size = 0; ty.position = Vector3(0, 2.42, 34.42); ty.rotation.y = PI; add_child(ty)
+	var tz := MeshInstance3D.new(); var tq := QuadMesh.new(); tq.size = Vector2(3.1, 0.42); tz.mesh = tq; var tm := StandardMaterial3D.new(); tm.albedo_color = Color("#e0a02c"); tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; tz.material_override = tm; tz.position = Vector3(0, 2.42, 34.45); tz.rotation.y = PI; add_child(tz)
+
+# YEDEK KULÜBESİ: iki kulübede oturan yedekler + teknik ekip (saha.html KULUBE). Duruş bir kez verilir, hareket etmez; düşük kalitede çizilmez.
+const _FUT := preload("res://scripts/oyuncu.gd")
+var _oturan := []
+func kulube(sahne: PackedScene, renkler: Dictionary, sayilar: Dictionary):
+	for o in _oturan: o.queue_free()
+	_oturan = []
+	for t in [1, -1]:
+		var n: int = mini(int(sayilar.get(t, 5)), 7)
+		for i in n + 2:
+			var ekip := i == 0 or i == n + 1; var tp := (i * 3 + (1 if t < 0 else 0)) % 7; var m: Node3D = load("res://assets/futbolcu/f%d.scn" % tp).instantiate(); add_child(m); _oturan.append(m)
+			m.position = Vector3(-t * 12.0 + (i - (n + 1) / 2.0) * 1.05, -0.42, 38.6); m.rotation.y = PI
+			for b in m.find_children("*", "BoneAttachment3D", true, false): b.queue_free()
+			for mi in m.find_children("*", "MeshInstance3D", true, false):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if String(mi.name) == "Forma":
+					var fm: ShaderMaterial = _FUT.forma_malzeme(tp); var kf: ShaderMaterial = renkler[t]["Forma"]; var koyu := Color(0.05, 0.06, 0.08)
+					fm.set_shader_parameter("renk_a", koyu if ekip else kf.get_shader_parameter("renk_a")); fm.set_shader_parameter("renk_b", koyu if ekip else kf.get_shader_parameter("renk_b")); fm.set_shader_parameter("desen", 0 if ekip else kf.get_shader_parameter("desen"))
+					fm.set_shader_parameter("sort_renk", koyu if ekip else renkler[t]["Sort"].albedo_color); fm.set_shader_parameter("tozluk_renk", koyu if ekip else renkler[t]["Tozluk"].albedo_color); mi.set_surface_override_material(0, fm)
+			var ap: AnimationPlayer = m.find_child("AnimationPlayer", true, false); ap.play("Atak_Bekleme"); ap.seek(0.0, true); ap.stop(true)
+			var sk: Skeleton3D = m.find_children("*", "Skeleton3D", true, false)[0]
+			for k in ["Left", "Right"]:
+				_kemik_don(sk, k + "UpLeg", Vector3.RIGHT, -1.45); _kemik_don(sk, k + "Leg", Vector3.RIGHT, 1.45)
+				_kemik_don(sk, k + "Arm", Vector3.RIGHT, -0.45); _kemik_don(sk, k + "ForeArm", Vector3.RIGHT, -0.5)
+
+# Kemiği iskelet uzayında verilen eksende döndürür
+static func _kemik_don(sk: Skeleton3D, ad: String, eksen: Vector3, aci: float):
+	var i := sk.find_bone(ad)
+	if i < 0: return
+	var g := sk.get_bone_global_pose(i); var ust := sk.get_bone_parent(i); var u := sk.get_bone_global_pose(ust).basis.orthonormalized() if ust >= 0 else Basis()
+	sk.set_bone_pose_rotation(i, (u.inverse() * Basis(eksen, aci) * g.basis.orthonormalized()).get_rotation_quaternion())
+
+func _renk_mat(isik: bool) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = "shader_type spatial;\nrender_mode cull_disabled%s;\nuniform vec3 kulup : source_color = vec3(0.78, 0.06, 0.18);\nvoid fragment(){ vec3 c = COLOR.rgb; c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); if (COLOR.a < 0.7) c = kulup; ALBEDO = c; %s }" % [", unshaded" if isik else ", specular_disabled", "" if isik else "ROUGHNESS = 1.0;"]
+	var m := ShaderMaterial.new(); m.shader = sh; return m
+
+func kur(ad: String):
+	if not TEMALAR.has(ad): ad = "notr"
+	if ad == tema: return
+	tema = ad; tribun_mat = []; led_mat = []
+	var am: ArrayMesh = load("res://assets/stad/%s.res" % ad); ag.mesh = am
+	for i in am.get_surface_count():
+		var k := am.surface_get_name(i); var m: Material
+		if k.begins_with("tribun"):
+			var sm := ShaderMaterial.new(); sm.shader = preload("res://scripts/seyirci.gdshader"); sm.set_shader_parameter("sira", float(k.split("_")[2])); sm.set_shader_parameter("kulup", 0.0 if ad == "notr" else 1.0); tribun_mat.append(sm); m = sm
+		elif k in ["led", "pano"]:
+			var lm := ShaderMaterial.new(); lm.shader = preload("res://scripts/led.gdshader"); lm.set_shader_parameter("atlas", atlas_vp.get_texture()); lm.set_shader_parameter("satir", 0.0 if k == "led" else 1.0); lm.set_shader_parameter("bolme", 4.0 if k == "led" else 3.0); led_mat.append(lm); m = lm
+		elif k in ["ekran", "ekranust"]:
+			var em := StandardMaterial3D.new(); em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; em.cull_mode = BaseMaterial3D.CULL_DISABLED; em.albedo_texture = ekran_vp.get_texture()
+			em.uv1_scale = Vector3(1, -0.8 if k == "ekran" else -0.2, 1); em.uv1_offset = Vector3(0, 1.0 if k == "ekran" else 0.2, 0); m = em
+		elif k == "cam":
+			var cm := StandardMaterial3D.new(); cm.vertex_color_use_as_albedo = true; cm.vertex_color_is_srgb = true; cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; cm.cull_mode = BaseMaterial3D.CULL_DISABLED; cm.roughness = 0.2; m = cm
+		else: m = isik_mat if k == "isik" else duz_mat
+		ag.set_surface_override_material(i, m)
+	_figurler(am)
+	renk(_r[0], _r[1], _r[2], _r[3])
+
+# Taraftar figürleri: her sırada ~0,8 m arayla ayakta/oturan kişi; statı 8 dilime böler (görünmeyen dilim çizilmez). Düşük kalitede yalnız doku.
+var figur_acik := true
+var _fig := []
+var _fig_mat: ShaderMaterial
+# Grafik kalitesi: düşükte taraftar figürleri ve kulübe yok (yalnız tribün dokusu); ortada uzak dilimlerde seyrek
+func kalite(q: String):
+	var ac := q != "dusuk"; canli_yayin = ac
+	for o in _oturan: o.visible = ac
+	if ac != figur_acik: figur_acik = ac; if ag and ag.mesh: _figurler(ag.mesh); renk(_r[0], _r[1], _r[2], _r[3])
+	for f in _fig: f.multimesh.visible_instance_count = -1 if q == "yuksek" else int(f.multimesh.instance_count * 0.72)
+
+func _figurler(am: ArrayMesh):
+	for f in _fig: f.queue_free()
+	_fig = []
+	if _fig_mat == null: _fig_mat = ShaderMaterial.new(); _fig_mat.shader = preload("res://scripts/taraftar.gdshader")
+	_fig_mat.set_shader_parameter("kulup", 0.0 if tema == "notr" else 1.0)
+	if not figur_acik: return
+	var rs := RandomNumberGenerator.new(); rs.seed = 7
+	var D := []; for i in 8: D.append([])
+	for si in am.get_surface_count():
+		var ad := am.surface_get_name(si)
+		if not ad.begins_with("tribun"): continue
+		var n := int(ad.split("_")[2]); var A := am.surface_get_arrays(si); var V: PackedVector3Array = A[Mesh.ARRAY_VERTEX]; var U: PackedVector2Array = A[Mesh.ARRAY_TEX_UV]
+		var on := {}; var ar := {}   # sıra → {u: nokta}: basamağın ön ve arka kenarı
+		for i in V.size():
+			var k := (1.0 - U[i].y) * n; var yk := roundi(k * 2.0); var h: Dictionary = on if yk % 2 == 0 else ar; var r := yk / 2
+			if not h.has(r): h[r] = {}
+			var uk := roundi(U[i].x * 10000.0)
+			if not h[r].has(uk) or V[i].y < h[r][uk].y: h[r][uk] = V[i]
+		for r in n:
+			if not on.has(r) or not ar.has(r): continue
+			var us: Array = on[r].keys(); us.sort(); var artik := rs.randf() * 0.66
+			for j in us.size() - 1:
+				if not ar[r].has(us[j]) or not ar[r].has(us[j + 1]): continue
+				var p0: Vector3 = on[r][us[j]].lerp(ar[r][us[j]], 0.55); var p1: Vector3 = on[r][us[j + 1]].lerp(ar[r][us[j + 1]], 0.55); var L := p0.distance_to(p1)
+				if L > 12.0: continue
+				p0.y = ar[r][us[j]].y; p1.y = p0.y
+				var x := artik
+				while x < L:
+					var p := p0.lerp(p1, x / L); p += Vector3(rs.randf_range(-0.07, 0.07), 0, rs.randf_range(-0.07, 0.07))
+					var ic := Vector3(-p.x * 0.55, 0, -p.z).normalized()   # sahaya bakar
+					var o := rs.randf_range(0.92, 1.08) * (1.0 if rs.randf() < 0.45 else 0.86)
+					D[int(fposmod(atan2(p.z, p.x), TAU) / TAU * 8.0) % 8].append([Transform3D(Basis(Vector3.UP, atan2(ic.x, ic.z)).scaled(Vector3(1, o, 1)), p), Color(rs.randf(), rs.randf(), rs.randf(), rs.randf())])
+					x += 0.66
+				artik = x - L
+	var kisi := _kisi_mesh()
+	for l in D:
+		if l.is_empty(): continue
+		for i in l.size(): var j := rs.randi_range(0, l.size() - 1); var tmp = l[i]; l[i] = l[j]; l[j] = tmp   # karışık sıra: azaltılınca boşluk eşit dağılır
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_custom_data = true; mm.mesh = kisi; mm.instance_count = l.size()
+		for i in l.size(): mm.set_instance_transform(i, l[i][0]); mm.set_instance_custom_data(i, l[i][1])
+		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = _fig_mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; ag.add_child(mi); _fig.append(mi)
+
+static func _kisi_mesh() -> ArrayMesh:   # 14 üçgen: gövde, baş, saç, iki kol, atkı (öne bakan düz parçalar)
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var dort := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3, r: Color, ru := Color(-1, 0, 0)):
+		var u: Color = r if ru.r < 0.0 else ru
+		for v in [[a, r], [b, r], [c, u], [a, r], [c, u], [d, u]]: st.set_color(v[1]); st.add_vertex(v[0])
+	dort.call(Vector3(-0.19, 0, 0), Vector3(0.19, 0, 0), Vector3(0.24, 1.02, 0), Vector3(-0.24, 1.02, 0), Color(0, 0, 0))
+	dort.call(Vector3(-0.1, 1.02, 0.02), Vector3(0.1, 1.02, 0.02), Vector3(0.115, 1.26, 0.02), Vector3(-0.115, 1.26, 0.02), Color(0.25, 0, 0))
+	dort.call(Vector3(-0.12, 1.22, 0.03), Vector3(0.12, 1.22, 0.03), Vector3(0.1, 1.34, 0.0), Vector3(-0.1, 1.34, 0.0), Color(0.5, 0, 0))
+	dort.call(Vector3(-0.17, 0.94, 0.04), Vector3(0.17, 0.94, 0.04), Vector3(0.14, 1.05, 0.04), Vector3(-0.14, 1.05, 0.04), Color(0.75, 0, 0))
+	for y in [-1.0, 1.0]:
+		dort.call(Vector3(y * 0.2, 0.98, 0.01), Vector3(y * 0.27, 0.9, 0.01), Vector3(y * 0.35, 0.72, 0.08), Vector3(y * 0.28, 0.74, 0.08), Color(0, 1, 0), Color(0.25, 1, 1))
+	return st.commit()
+
+var _r := [Color("#c8102e"), Color.WHITE, Color("#f2c230"), Color("#1a7a34")]
+# x<0 tarafındaki takım (a) ve x>0 tarafındaki (b): ana renk, ikinci renk
+func renk(a1: Color, a2: Color, b1: Color, b2: Color, kod_a := "", kod_b := ""):
+	_r = [a1, a2, b1, b2]
+	if kod_a != "": _kod = [kod_a, kod_b]
+	for m in tribun_mat + [_fig_mat]: m.set_shader_parameter("a1", a1); m.set_shader_parameter("a2", a2); m.set_shader_parameter("b1", b1); m.set_shader_parameter("b2", b2)
+	for m in [duz_mat, isik_mat]: m.set_shader_parameter("kulup", a1)
+	_atlas_ciz()
+	for i in _bayrak.size():
+		var bm: ShaderMaterial = _bayrak[i].material_override; var sol: bool = tema != "notr" or _bayrak[i].global_position.x < 0.0
+		bm.set_shader_parameter("c1", a1 if sol else b1); bm.set_shader_parameter("c2", a2 if sol else b2)
+	for i in 2: if _e_kod.size() == 2: _e_kod[i].text = _kod[i]
+
+# Yönetici reklamları (reklamPanolari): pano = saha kenarı, tribun = tribün LED bandı. Öğe: {yazi, zemin, renk} ya da {_doku}
+var _rek := {"pano": [], "tribun": []}
+func reklam(pano: Array, trb: Array):
+	_rek = {"pano": pano, "tribun": trb}; _vid = []
+	for o in pano + trb: if o.get("_akis") != null and not o._akis in _vid: o._akis.ilerlet(0.0); _vid.append(o._akis)
+	_atlas_ciz()
+
+func _atlas_ciz():
+	for c in atlas_vp.get_children(): c.queue_free()
+	var L := [["SÜPER LİG", Color("#101a2c"), Color.WHITE], [_kod[0], _r[0], T_yazi(_r[0])], ["SAHA", Color("#12304a"), Color.WHITE], [_kod[1], _r[2], T_yazi(_r[2])],
+		["CANLI YAYIN", Color("#2a2f6b"), Color.WHITE], ["FUTBOL", Color("#0f4a33"), Color.WHITE], ["SAHA", Color("#0d1420"), Color("#9be15d")], ["SÜPER LİG", Color("#8f1d1d"), Color.WHITE]]
+	for s in 2:
+		var R: Array = _rek.tribun if s == 0 else _rek.pano
+		for i in 8:
+			if R.size() > 0:
+				var o: Dictionary = R[i % R.size()]; var rz := ColorRect.new(); rz.color = Color.from_string(String(o.get("zemin", "")), Color("#06131f")); rz.position = Vector2(i * 256, s * 96); rz.size = Vector2(256, 96); atlas_vp.add_child(rz)
+				if o.get("_akis") != null: o["_doku"] = o._akis.doku
+				if o.get("_doku") is Texture2D:
+					var tr := TextureRect.new(); tr.texture = o._doku; tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; tr.position = rz.position; tr.size = rz.size; atlas_vp.add_child(tr); continue
+				var ym := String(o.get("yazi", "SAHA")); var fb := clampi(int(420.0 / maxf(1.0, ym.length()) * 1.0), 16, 44); var ry := T.yazi(ym, fb, Color.from_string(String(o.get("renk", "")), Color("#eaf2f6")), T.Y9); ry.position = rz.position; ry.size = rz.size; ry.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ry.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; ry.clip_text = true; atlas_vp.add_child(ry); continue
+			var z := ColorRect.new(); z.color = L[i][1]; z.position = Vector2(i * 256, s * 96); z.size = Vector2(256, 96); atlas_vp.add_child(z)
+			var y := T.yazi(L[i][0], 44 if s == 0 else 38, L[i][2], T.Y9); y.position = z.position; y.size = z.size; y.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; y.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; y.clip_text = true; atlas_vp.add_child(y)
+	var gz := ColorRect.new(); gz.color = Color.BLACK; gz.position = Vector2(0, 192); gz.size = Vector2(2048, 96); atlas_vp.add_child(gz)
+	for i in 4:
+		var gy := T.yazi("GOOOL!", 76, Color.WHITE, T.Y9); gy.position = Vector2(i * 512, 192); gy.size = Vector2(512, 96); gy.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; gy.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; atlas_vp.add_child(gy)
+	atlas_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+static func T_yazi(z: Color) -> Color: return Color("#10161d") if z.get_luminance() > 0.45 else Color.WHITE
+
+# DEV EKRANLAR (saha.html _stadEkran): üst şerit takım kodları, skor ve süre; altta maç kamerasının canlı yayını. Yayın KOPYADIR: bir önceki
+# karenin orta bölümü ekrana aktarılır, sahne ikinci kez çizilmez. Düşük kalitede yayın yerine büyük skor yazar.
+var _e_yayin: TextureRect
+var _e_atlas: AtlasTexture
+var _e_buyuk: Label
+var _e_kare := 0
+var canli_yayin := true
+func _ekran_kur():
+	var z := ColorRect.new(); z.color = Color("#0a1220"); z.size = Vector2(512, 320); ekran_vp.add_child(z)
+	_e_yayin = TextureRect.new(); _e_yayin.position = Vector2(0, 64); _e_yayin.size = Vector2(512, 256); _e_yayin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; _e_yayin.stretch_mode = TextureRect.STRETCH_SCALE; _e_yayin.visible = false; ekran_vp.add_child(_e_yayin)
+	var u := ColorRect.new(); u.color = Color("#12304a"); u.size = Vector2(512, 64); ekran_vp.add_child(u)
+	for i in 2:
+		var k := T.yazi(_kod[i], 38, Color.WHITE, T.Y9); k.position = Vector2(8 + i * 246, 0); k.size = Vector2(120, 64); k.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; k.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; ekran_vp.add_child(k); _e_kod.append(k)
+	_e_skor = T.yazi("0 - 0", 42, Color("#ffd76a"), T.Y9); _e_skor.position = Vector2(126, 0); _e_skor.size = Vector2(130, 64); _e_skor.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _e_skor.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; ekran_vp.add_child(_e_skor)
+	_e_sure = T.yazi("00:00", 36, Color("#9be15d"), T.Y8); _e_sure.position = Vector2(380, 0); _e_sure.size = Vector2(126, 64); _e_sure.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _e_sure.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; ekran_vp.add_child(_e_sure)
+	_e_buyuk = T.yazi("0 - 0", 130, Color("#ffd76a"), T.Y9); _e_buyuk.position = Vector2(0, 64); _e_buyuk.size = Vector2(512, 256); _e_buyuk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _e_buyuk.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; ekran_vp.add_child(_e_buyuk)
+
+func ekran_yaz(skor: String, sure: String):
+	if _e_skor == null or (_e_skor.text == skor and _e_sure.text == sure): return
+	_e_skor.text = skor; _e_buyuk.text = skor; _e_sure.text = sure; ekran_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+func _yayin_adim():
+	if _e_yayin == null or ag == null: return
+	var ana := get_parent(); var ac: bool = canli_yayin and "oyun_acik" in ana and (ana.oyun_acik or ana.demo) and not get_viewport().disable_3d
+	if _e_yayin.visible != ac:
+		_e_yayin.visible = ac; _e_buyuk.visible = not ac; ekran_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		if ac and _e_atlas == null: _e_atlas = AtlasTexture.new(); _e_atlas.atlas = get_viewport().get_texture(); _e_yayin.texture = _e_atlas
+	if not ac: return
+	_e_kare += 1; if _e_kare % 3 != 0: return
+	var b := Vector2(_e_atlas.atlas.get_size()); var g := minf(b.x * 0.52, b.y * 0.62 * 2.0); _e_atlas.region = Rect2((b.x - g) / 2.0, b.y * 0.13, g, g / 2.0)   # göstergelerin dışında kalan orta bölüm
+	ekran_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+# Köşe bayrakları ve ön sıradaki sallanan dev bayraklar
+func _bayraklar():
+	var sh := Shader.new()
+	sh.code = "shader_type spatial;\nrender_mode cull_disabled, specular_disabled;\nuniform vec3 c1 : source_color = vec3(1.0,0.1,0.1);\nuniform vec3 c2 : source_color = vec3(1.0);\nuniform float faz = 0.0;\nvoid vertex(){ float u = UV.x; VERTEX.z += sin(u * 5.0 - TIME * 5.0 + faz) * 0.22 * u; VERTEX.y += sin(u * 3.0 - TIME * 4.0 + faz) * 0.12 * u; }\nvoid fragment(){ ALBEDO = UV.y < 0.5 ? c1 : c2; ROUGHNESS = 1.0; }"
+	var dm := StandardMaterial3D.new(); dm.albedo_color = Color(0.85, 0.85, 0.85)
+	var Y := []
+	for x in [-20.0, -9.0, 9.0, 20.0]: Y.append(Vector3(-63.8, 3, x)); Y.append(Vector3(63.8, 3, x))
+	for x in [-42.0, -13.0, 13.0, 42.0]: Y.append(Vector3(x, 3, -44.3))   # yalnız karşı tribün: bu yanda kameranın önünü kapatır
+	for i in Y.size() + 4:
+		var kose: bool = i >= Y.size(); var p: Vector3 = Vector3([-52.4, 52.4][(i - Y.size()) % 2], 0, [-33.9, 33.9][(i - Y.size()) / 2]) if kose else Y[i]
+		var d := MeshInstance3D.new(); var cy := CylinderMesh.new(); cy.height = 1.6 if kose else 3.4; cy.top_radius = 0.02 if kose else 0.035; cy.bottom_radius = cy.top_radius; cy.radial_segments = 6; d.mesh = cy; d.material_override = dm; d.position = p + Vector3(0, cy.height / 2, 0); d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(d)
+		var b := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.orientation = PlaneMesh.FACE_Z; pm.size = Vector2(0.55, 0.4) if kose else Vector2(2.6, 1.7); pm.subdivide_width = 10; b.mesh = pm
+		b.position = p + Vector3(pm.size.x / 2, cy.height - pm.size.y / 2, 0); b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var m := ShaderMaterial.new(); m.shader = sh; m.set_shader_parameter("faz", i * 1.7); b.material_override = m; add_child(b)
+		if kose: m.set_shader_parameter("c1", Color("#d8443a")); m.set_shader_parameter("c2", Color.WHITE)
+		else: _bayrak.append(b)
+
+# Coşku: gol/şut sonrası tribün zıplar, yavaşça durulur (taraf: -1 x<0, 1 x>0, 0 hepsi)
+func coskula(miktar: float, sure := 5.0, taraf := 0.0):
+	_cosku = clampf(miktar, 0.15, 1.0); _cosku_t = sure
+	for m in tribun_mat + [_fig_mat]: m.set_shader_parameter("cosku", _cosku); m.set_shader_parameter("cosku_taraf", taraf)
+
+var gol_vp: SubViewport
+var led_gol
+var _gol_ciz := 0.0
+var _vid: Array = []      # reklamlardaki video akışları (medya.gd Akis)
+var _vid_t := 0.0
+func gol(ac: bool, renk_ := Color.WHITE, b := {}):   # b: ad, takim, renk2, yazi, foto, akis, f1, f2
+	if not ac:
+		if led_gol: led_gol.t = -1.0
+	else:
+		if b.has("f1") and b.f1 + b.f2 <= 0.0: return   # yönetici iki süreyi de 0 yaptı
+		if gol_vp == null:
+			gol_vp = SubViewport.new(); gol_vp.size = Vector2i(1024, 128); gol_vp.disable_3d = true; gol_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED; add_child(gol_vp)
+			led_gol = preload("res://scripts/led_gol.gd").new(); led_gol.size = Vector2(1024, 128); gol_vp.add_child(led_gol)
+		led_gol.renk = renk_; led_gol.renk2 = b.get("renk2", Color.WHITE); led_gol.yazi = b.get("yazi", "MÜKEMMEL BİR GOL"); led_gol.ad = b.get("ad", ""); led_gol.takim = b.get("takim", ""); led_gol.foto = b.get("foto"); led_gol.akis = b.get("akis"); led_gol.f1 = b.get("f1", 5.0); led_gol.f2 = b.get("f2", 5.0)
+		if led_gol.akis != null: led_gol.akis.ilerlet(0.0)
+		led_gol.basla(); gol_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		for m in led_mat: m.set_shader_parameter("gol_doku", gol_vp.get_texture())
+	for m in led_mat: m.set_shader_parameter("gol", 1.0 if ac else 0.0)
+
+var led_dur := false   # gol videosu çekilirken bant videonun saatiyle ilerler
+func led_elle(dt: float): _led_adim(dt)
+func _led_adim(dt: float):
+	if led_gol != null and led_gol.t >= 0.0:
+		led_gol.t += dt; _gol_ciz += dt
+		if led_gol.t >= led_gol.f1 + led_gol.f2: gol(false)
+		elif _gol_ciz > 0.033: _gol_ciz = 0.0; if led_gol.akis != null: led_gol.akis.ilerlet(led_gol.t)
+		if led_gol.t >= 0.0 and _gol_ciz == 0.0: led_gol.queue_redraw(); gol_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if not _vid.is_empty():
+		_vid_t += dt; var yeni := false
+		for v in _vid: if v.ilerlet(_vid_t): yeni = true
+		if yeni: atlas_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+func _process(dt):
+	if not led_dur: _led_adim(dt)
+	_yayin_adim()
+	if _cosku_t > 0.0:
+		_cosku_t -= dt
+		if _cosku_t <= 0.0: _cosku = 0.15; for m in tribun_mat + [_fig_mat]: m.set_shader_parameter("cosku", _cosku); m.set_shader_parameter("cosku_taraf", 0.0)
+
+##### GODOT: scripts/paylas.gd
+# SİSTEM PAYLAŞIM PENCERESİ (saha.html navigator.share karşılığı): Android'in "Paylaş" listesi açılır; açılamazsa false döner.
+extends RefCounted
+
+static func _etkinlik():
+	if OS.get_name() != "Android" or not Engine.has_singleton("AndroidRuntime"): return null
+	return Engine.get_singleton("AndroidRuntime").getActivity()
+
+static func metin(m: String) -> bool: return _gonder("text/plain", m, null)
+
+static func dosya(yol: String, tur: String, m := "") -> bool:
+	var a = _etkinlik(); if a == null or not FileAccess.file_exists(yol): return false
+	var F = JavaClassWrapper.wrap("java.io.File"); var FP = JavaClassWrapper.wrap("androidx.core.content.FileProvider"); if F == null or FP == null: return false
+	var u = FP.getUriForFile(a, String(a.getPackageName()) + ".fileprovider", F.File(yol))
+	if JavaClassWrapper.get_exception() != null or u == null: return false
+	return _gonder(tur, m, u)
+
+static func _gonder(tur: String, m: String, u) -> bool:
+	var a = _etkinlik(); if a == null: return false
+	var I = JavaClassWrapper.wrap("android.content.Intent"); if I == null: return false
+	var i = I.Intent("android.intent.action.SEND"); i.setType(tur)
+	if m != "": i.putExtra("android.intent.extra.TEXT", m)
+	if u != null: i.putExtra("android.intent.extra.STREAM", u); i.setClipData(JavaClassWrapper.wrap("android.content.ClipData").newRawUri("", u)); i.addFlags(1)   # okuma izni
+	var s = I.createChooser(i, "Paylaş"); if s == null: return false
+	if u != null: s.addFlags(1)
+	a.startActivity(s)
+	return JavaClassWrapper.get_exception() == null
+
+# Godot'un açamadığı görseller (HEIC/HEIF, AVIF, GIF): Android'in kendi çözücüsüyle JPEG'e çevrilir
+static func gorsel_cevir(yol: String) -> PackedByteArray:
+	if _etkinlik() == null: return PackedByteArray()
+	var BF = JavaClassWrapper.wrap("android.graphics.BitmapFactory"); var b = BF.decodeFile(yol) if BF else null
+	if JavaClassWrapper.get_exception() != null or b == null: return PackedByteArray()
+	var o = JavaClassWrapper.wrap("java.io.ByteArrayOutputStream").ByteArrayOutputStream()
+	b.compress(JavaClassWrapper.wrap("android.graphics.Bitmap$CompressFormat").valueOf("JPEG"), 90, o); var r = o.toByteArray()
+	return r if r is PackedByteArray and JavaClassWrapper.get_exception() == null else PackedByteArray()
+
+##### GODOT: main.gd (bölüm)
+func _ofs_cal(p):
+	_bayrak_kaldir(p.position.x)
+	istat[p.takim].ofsayt += 1
+	_olay("offside", p)
+	ses.duduk(false); ses.olay("ofsayt", p.takim == 1); _s("ofsayt", p)
+	if has_meta("test_ofs"): print("SENARYO OFSAYT CALINDI no=%d" % p.no)
+	var rakip: int = -p.takim; var tk := _ofs_tekrar_hazirla(p)
+	_ofs_temizle()
+	_duran_baslat("serbest", rakip, Vector3(clamp(p.position.x, -SAHA_X + 3, SAHA_X - 3), 0, clamp(p.position.z, -SAHA_Z + 2, SAHA_Z - 2)), true)
+	if not tk.is_empty():
+		_ofs_no += 1; var no := _ofs_no
+		get_tree().create_timer(1.7, false).timeout.connect(func(): if no == _ofs_no and oyun_acik and durum == "duran" and duran_tur == "serbest" and TEK.is_empty() and VAR.is_empty(): _ofs_tekrar_basla(tk))
+
+# OFSAYT POZİSYON TEKRARI (saha.html ofsaytTekrarBasla / tekrarOynat): bayraktan sonra pozisyon yavaş oynar; pasın çıktığı karede her şey
+# 4,6 sn donar, mavi (son ikinci savunmacı) ve kırmızı (hücumcu) çizgi çekilir, fark metre olarak yazılır; kamera önce yan hakem açısı, sonra yakın.
+const OFS_DONDUR := 4.6
+var _ofs_no := 0
+func _ofs_tekrar_hazirla(p) -> Dictionary:
+	if not bool(ayarlar.al("tekrar", true)) or ant_tur != "" or demo or _kayit.size() < 30: return {}
+	var sn = null
+	for i in range(_ofs_anlar.size() - 1, -1, -1): if _ofs_anlar[i].takim == p.takim: sn = _ofs_anlar[i]; break
+	if sn == null: return {}
+	var e = null; var sz := 0.0
+	for x in sn.poz:
+		if x[0] == p: e = x
+		if x[0] == sn.savunan: sz = x[2]
+	if e == null: return {}
+	var pi: int = oyuncular.find(p); var en := -1; var ed := 1e9
+	for k in _kayit.size():
+		var f: Dictionary = _kayit[k]; var m: float = Vector2(f.t.x - sn.top.x, f.t.z - sn.top.z).length() + Vector2(f.p[pi * 3] - e[1], f.p[pi * 3 + 1] - e[2]).length()
+		if m < ed: ed = m; en = k
+	if en < 0 or ed > 3.0: en = maxi(0, _kayit.size() - 40)
+	var bas := maxi(0, en - 50)
+	return {"veri": _kayit.slice(bas), "dur_kare": float(en - bas), "sav_x": sn.cizgi * sn.d, "atk_x": e[1], "atk_z": e[2], "sav_z": sz, "d": sn.d, "fark": e[1] * sn.d - sn.cizgi, "ad": String(p.ad).split(" ")[-1] if String(p.ad) != "" else "hücumcu", "takim": p.takim}
+func _ofs_tekrar_basla(T: Dictionary):
+	var geri := oyuncular.map(func(q): return [q.position, q.rotation.y, q.hiz]); var hk := ([hakem] + yan_hakemler).filter(func(x): return x != null)
+	TEK = {"kf": 0.0, "bas": 0.0, "bekle": true, "kam": [kamera.position, top.position], "ofs": T, "dur": 0.0, "geri": geri, "top": [top.position, top.hiz, top.sahip], "sure": durum_sure, "kayit": _kayit, "hk": hk.map(func(x): return [x, x.position, x.rotation.y])}
+	set_meta("gol_yiyen", T.takim)   # tekrarı serbest vuruşu kazanan taraf geçebilir
+	_kayit = T.veri; durum = "tekrar"; hud.tekrar_gizle = true; hud.pas_bas = false; hud.sut_birakti = -1.0
+	if has_meta("test_ofs"): print("SENARYO OFSAYT TEKRARI kare=%d dur=%d fark=%.2f" % [T.veri.size(), T.dur_kare, T.fark])
+	var r: Array = _boya_renk[-T.takim]
+	gecis().oynat(r[0], r[1], func():
+		if durum == "tekrar" and TEK.has("ofs"): TEK.bekle = false; hud.ekran_etiket = "TEKRAR"; hud.var_ekran = true; halka.visible = false; _tekrar_dugme(true))
+func _ofs_kamera(T: Dictionary, dur: float, dt: float) -> Array:
+	var lx: float = (T.sav_x + T.atk_x) / 2.0; var sz: float = signf(T.atk_z) if T.atk_z != 0.0 else 1.0; var yakin := dur > 2.0 and dur < OFS_DONDUR + 0.4
+	var hp := Vector3(lx, 3.4, T.atk_z - sz * 9.0) if yakin else Vector3(lx - T.d * 1.5, 11.0, -sz * (SAHA_Z + 9.0)); var hl := Vector3(lx, 0.7, T.atk_z) if yakin else Vector3(lx, 0.5, T.atk_z * 0.4)
+	if not TEK.has("ok"): TEK["ok"] = [hp, hl]
+	var k := minf(1.0, dt * 2.6); TEK.ok = [TEK.ok[0].lerp(hp, k), TEK.ok[1].lerp(hl, k)]
+	return [TEK.ok[0], TEK.ok[1], 42.0]
+func _ofs_cizgiler(T: Dictionary):
+	for c in _var_cizgi: c.queue_free()
+	_var_cizgi = [_cizgi(T.sav_x, Color("#2ec4ff")), _cizgi(T.atk_x, Color("#ff3b3b"))]
+	for x in [[T.atk_x, T.atk_z, Color("#ff3b3b")], [T.sav_x, T.sav_z, Color("#2ec4ff")]]:
+		var m := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.55; tm.outer_radius = 0.72; tm.rings = 28; m.mesh = tm; m.scale.y = 0.05; var mt := StandardMaterial3D.new(); mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; mt.albedo_color = x[2]; m.material_override = mt
+		m.position = Vector3(x[0], 0.05, x[1]); add_child(m); _var_cizgi.append(m)
+func _ofs_cizgi_sil():
+	for c in _var_cizgi: c.queue_free()
+	_var_cizgi = []
+func _ofs_tekrar_adim(dt: float):
+	var T: Dictionary = TEK.ofs; var onceki := int(TEK.kf) if TEK.has("bir") else -1; TEK["bir"] = true; var gec: bool = TEK.get("gec", false)
+	if ag_rol == "host" and int(T.takim) == 1 and _uzak.get("c") is Dictionary and _uzak_yeni(_uzak.c, "tgec") > 0: gec = true
+	if TEK.kf >= T.dur_kare and TEK.dur < OFS_DONDUR:
+		if TEK.dur == 0.0: _ofs_cizgiler(T); hud.var_kutu = ""; hud.var_bant = "OFSAYT"; hud.var_alt = ("Fark %.2f m · %s önde" % [maxf(0.05, T.fark), T.ad]).replace(".", ","); hud.var_renk = Color("#d8443a")
+		TEK.dur += dt; TEK.kf = T.dur_kare; if onceki != int(TEK.kf) or TEK.dur <= dt: _kayit_kare(TEK.kf, onceki, 0.0)
+	else: TEK.kf = minf(TEK.kf + dt * KAYIT_HZ * 0.55, _kayit.size() - 1.0); _kayit_kare(TEK.kf, onceki, 0.55)
+	TEK.kam = _ofs_kamera(T, TEK.dur, dt)
+	if TEK.kf >= _kayit.size() - 1 or gec:
+		TEK["bitiyor"] = true; _tekrar_dugme(false); var r: Array = _boya_renk[-T.takim]
+		gecis().oynat(r[0], r[1], func(): if durum == "tekrar" and TEK.has("ofs"): _ofs_tekrar_bitir())
+func _ofs_tekrar_bitir():   # oyuncular serbest vuruş düzenine döner
+	var E := TEK; _ofs_cizgi_sil(); _kayit = E.kayit; TEK = {}; hud.var_kutu = "VAR"; hud.var_bant = ""; hud.var_alt = ""; hud.var_ekran = false; hud.tekrar_gizle = false; hud.ekran_etiket = "VAR · TEKRAR"; hud.pas_bas = false; hud.sut_birakti = -1.0; halka.visible = true
+	for i in mini(oyuncular.size(), E.geri.size()): var q = oyuncular[i]; q.an_birak(); q.visible = not q.dis; q.position = E.geri[i][0]; q.rotation.y = E.geri[i][1]; q.hiz = E.geri[i][2]
+	for x in E.hk: x[0].position = x[1]; x[0].rotation.y = x[2]
+	top.position = E.top[0]; top.hiz = E.top[1]; top.sahip = E.top[2]; durum = "duran"; durum_sure = E.sure
+	kamera.position = Vector3(clampf(top.position.x, -46, 46), 14.5, 39.0); _kam_hedef = Vector3(kamera.position.x, 0, -2); kamera.fov = 29.0
+	if has_meta("test_ofs"): print("SENARYO OFSAYT TEKRARI BITTI durum=%s atici=%s" % [durum, duran_oyuncu != null])
+
+
+##### GODOT: main.gd (bölüm)
+func _tekrar_dugme(goster: bool):
+	if not goster:
+		if _tek_kat: _tek_kat.visible = false
+		return
+	if _tek_kat == null:
+		var T := preload("res://scripts/tema.gd")
+		_tek_kat = CanvasLayer.new(); _tek_kat.layer = 3; add_child(_tek_kat)
+		_tek_gec = Button.new(); _tek_gec.text = "Tekrarı Geç  ▶"; T.dugme_zemin(_tek_gec, T.kutu(Color(0.04, 0.055, 0.07, 0.72), 26, Color(1, 1, 1, 0.35), 24, 8), Color.WHITE, 20, T.Y8)
+		_tek_gec.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT); _tek_gec.offset_left = -206; _tek_gec.offset_right = -18; _tek_gec.offset_top = 14; _tek_gec.offset_bottom = 66; _tek_kat.add_child(_tek_gec)
+		_tek_gec.pressed.connect(func():
+			get_tree().call_group("ses", "tus"); _tek_gec.visible = false
+			if ag_rol == "konuk": _ag_n["tgec"] = int(_ag_n.get("tgec", 0)) + 1; _ag_girdi_t = 1.0
+			else: TEK["gec"] = true)
+		var kp := PanelContainer.new(); kp.add_theme_stylebox_override("panel", T.kutu(Color(0.62, 0.09, 0.13, 0.92), 14, Color(1, 1, 1, 0.25), 18, 8)); kp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		kp.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP); kp.offset_top = 14; kp.grow_horizontal = Control.GROW_DIRECTION_BOTH; _tek_kat.add_child(kp)
+		_tek_kart = T.yazi("", 15, Color.WHITE, T.Y7); _tek_kart.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; kp.add_child(_tek_kart)
+	var atan: int = _konuk_golcu if ag_rol == "konuk" else -int(get_meta("gol_yiyen", -1))
+	var gecer: bool = ag_rol == "" or (atan == 1) == (ag_rol == "host")
+	_tek_gec.visible = gecer; _tek_kart.get_parent().visible = ag_rol != ""
+	_tek_kart.text = ("Tekrarı geçebilirsin" if gecer else ("Rakip izliyor · tekrarı serbest vuruşu kazanan taraf geçebilir" if TEK.has("ofs") else "Rakip izliyor · tekrarı golü atan taraf geçebilir"))
+	_tek_kat.visible = true
+
+func _gol_tekrar_basla() -> bool:
+	if not bool(ayarlar.al("tekrar", true)) or _kayit.size() < 20 or ant_tur != "": return false
+	var bas: int = max(0, _kayit.size() - 100); var son: Dictionary = _kayit[_kayit.size() - 1]
+	TEK = {"kf": float(bas), "bas": float(bas), "bekle": true, "kam": [kamera.position, top.position], "xs": sign(son.t.x) if absf(son.t.x) > 0.01 else 1.0, "zs": sign(son.t.z) if absf(son.t.z) > 0.01 else 1.0}
+	durum = "tekrar"
+	hud.tekrar_gizle = true
+	if has_meta("dyaz") or has_meta("var_test"): print("TEKRAR basla kare=%d sure=%.1f" % [_kayit.size(), sure])
+	hud.pas_bas = false; hud.sut_birakti = -1.0
+	var at: int = -int(get_meta("gol_yiyen", -1)); var r: Array = _boya_renk[at]
+	gecis().oynat(r[0], r[1], func():
+		if durum == "tekrar" and not TEK.is_empty(): TEK.bekle = false; hud.ekran_etiket = "TEKRAR"; hud.var_ekran = true; halka.visible = false; _tekrar_dugme(true))
+	return true
+
+func _gol_tekrar_bitir():
+	halka.visible = true
+	for q in oyuncular: q.an_birak()
+	TEK = {}; hud.var_ekran = false; hud.tekrar_gizle = false; hud.ekran_etiket = "VAR · TEKRAR"
+	hud.pas_bas = false; hud.sut_birakti = -1.0
+	for q in oyuncular: q.visible = not q.dis
+	durum = "gol"
+	_degisim_uygula()
+	_baslama_vurusu(get_meta("gol_yiyen", -1))
+	kamera.position = Vector3(0, 14.5, 39.0); _kam_hedef = Vector3(0, 0, -2); kamera.fov = 29.0
+
+# Tekrar kamerası (saha.html _tekrarKameraUygula): kale arkası → kenardan yüksek takip → topu izleyen yakın çekim
+func _tekrar_aci(u: float, xs: float, zs: float, b: Vector3) -> Array:
+	if u < 0.34: return [Vector3(xs * (SAHA_X + 7.0), 2.4, b.z * 0.35 - zs * 3.0), Vector3(b.x, 1.0, b.z), 46.0]
+	if u < 0.67: return [Vector3(b.x - xs * 4.0, 10.0, zs * (SAHA_Z + 6.0)), Vector3(b.x, 0.8, b.z), 40.0]
+	return [Vector3(b.x - xs * 6.5, 2.3, b.z - zs * 4.5), Vector3(b.x, 0.9, b.z), 50.0]
+
+
 ##### GODOT: main.gd (bölüm)
 const EGT_ADIM := [
 	{"k": "hareket", "bas": "Hareket", "dok": "Sol alttaki yön çubuğunu sürükle; oyuncunu yeşil halkaya götür.", "kla": "{yukari} {sol} {asagi} {sag} ya da ok tuşlarıyla oyuncunu yeşil halkaya götür.", "kol": "Sol çubukla oyuncunu yeşil halkaya götür."},
@@ -6584,9 +7053,76 @@ func _ofs_cal(p):
 	_olay("offside", p)
 	ses.duduk(false); ses.olay("ofsayt", p.takim == 1); _s("ofsayt", p)
 	if has_meta("test_ofs"): print("SENARYO OFSAYT CALINDI no=%d" % p.no)
-	var rakip: int = -p.takim
+	var rakip: int = -p.takim; var tk := _ofs_tekrar_hazirla(p)
 	_ofs_temizle()
 	_duran_baslat("serbest", rakip, Vector3(clamp(p.position.x, -SAHA_X + 3, SAHA_X - 3), 0, clamp(p.position.z, -SAHA_Z + 2, SAHA_Z - 2)), true)
+	if not tk.is_empty():
+		_ofs_no += 1; var no := _ofs_no
+		get_tree().create_timer(1.7, false).timeout.connect(func(): if no == _ofs_no and oyun_acik and durum == "duran" and duran_tur == "serbest" and TEK.is_empty() and VAR.is_empty(): _ofs_tekrar_basla(tk))
+
+# OFSAYT POZİSYON TEKRARI (saha.html ofsaytTekrarBasla / tekrarOynat): bayraktan sonra pozisyon yavaş oynar; pasın çıktığı karede her şey
+# 4,6 sn donar, mavi (son ikinci savunmacı) ve kırmızı (hücumcu) çizgi çekilir, fark metre olarak yazılır; kamera önce yan hakem açısı, sonra yakın.
+const OFS_DONDUR := 4.6
+var _ofs_no := 0
+func _ofs_tekrar_hazirla(p) -> Dictionary:
+	if not bool(ayarlar.al("tekrar", true)) or ant_tur != "" or demo or _kayit.size() < 30: return {}
+	var sn = null
+	for i in range(_ofs_anlar.size() - 1, -1, -1): if _ofs_anlar[i].takim == p.takim: sn = _ofs_anlar[i]; break
+	if sn == null: return {}
+	var e = null; var sz := 0.0
+	for x in sn.poz:
+		if x[0] == p: e = x
+		if x[0] == sn.savunan: sz = x[2]
+	if e == null: return {}
+	var pi: int = oyuncular.find(p); var en := -1; var ed := 1e9
+	for k in _kayit.size():
+		var f: Dictionary = _kayit[k]; var m: float = Vector2(f.t.x - sn.top.x, f.t.z - sn.top.z).length() + Vector2(f.p[pi * 3] - e[1], f.p[pi * 3 + 1] - e[2]).length()
+		if m < ed: ed = m; en = k
+	if en < 0 or ed > 3.0: en = maxi(0, _kayit.size() - 40)
+	var bas := maxi(0, en - 50)
+	return {"veri": _kayit.slice(bas), "dur_kare": float(en - bas), "sav_x": sn.cizgi * sn.d, "atk_x": e[1], "atk_z": e[2], "sav_z": sz, "d": sn.d, "fark": e[1] * sn.d - sn.cizgi, "ad": String(p.ad).split(" ")[-1] if String(p.ad) != "" else "hücumcu", "takim": p.takim}
+func _ofs_tekrar_basla(T: Dictionary):
+	var geri := oyuncular.map(func(q): return [q.position, q.rotation.y, q.hiz]); var hk := ([hakem] + yan_hakemler).filter(func(x): return x != null)
+	TEK = {"kf": 0.0, "bas": 0.0, "bekle": true, "kam": [kamera.position, top.position], "ofs": T, "dur": 0.0, "geri": geri, "top": [top.position, top.hiz, top.sahip], "sure": durum_sure, "kayit": _kayit, "hk": hk.map(func(x): return [x, x.position, x.rotation.y])}
+	set_meta("gol_yiyen", T.takim)   # tekrarı serbest vuruşu kazanan taraf geçebilir
+	_kayit = T.veri; durum = "tekrar"; hud.tekrar_gizle = true; hud.pas_bas = false; hud.sut_birakti = -1.0
+	if has_meta("test_ofs"): print("SENARYO OFSAYT TEKRARI kare=%d dur=%d fark=%.2f" % [T.veri.size(), T.dur_kare, T.fark])
+	var r: Array = _boya_renk[-T.takim]
+	gecis().oynat(r[0], r[1], func():
+		if durum == "tekrar" and TEK.has("ofs"): TEK.bekle = false; hud.ekran_etiket = "TEKRAR"; hud.var_ekran = true; halka.visible = false; _tekrar_dugme(true))
+func _ofs_kamera(T: Dictionary, dur: float, dt: float) -> Array:
+	var lx: float = (T.sav_x + T.atk_x) / 2.0; var sz: float = signf(T.atk_z) if T.atk_z != 0.0 else 1.0; var yakin := dur > 2.0 and dur < OFS_DONDUR + 0.4
+	var hp := Vector3(lx, 3.4, T.atk_z - sz * 9.0) if yakin else Vector3(lx - T.d * 1.5, 11.0, -sz * (SAHA_Z + 9.0)); var hl := Vector3(lx, 0.7, T.atk_z) if yakin else Vector3(lx, 0.5, T.atk_z * 0.4)
+	if not TEK.has("ok"): TEK["ok"] = [hp, hl]
+	var k := minf(1.0, dt * 2.6); TEK.ok = [TEK.ok[0].lerp(hp, k), TEK.ok[1].lerp(hl, k)]
+	return [TEK.ok[0], TEK.ok[1], 42.0]
+func _ofs_cizgiler(T: Dictionary):
+	for c in _var_cizgi: c.queue_free()
+	_var_cizgi = [_cizgi(T.sav_x, Color("#2ec4ff")), _cizgi(T.atk_x, Color("#ff3b3b"))]
+	for x in [[T.atk_x, T.atk_z, Color("#ff3b3b")], [T.sav_x, T.sav_z, Color("#2ec4ff")]]:
+		var m := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.55; tm.outer_radius = 0.72; tm.rings = 28; m.mesh = tm; m.scale.y = 0.05; var mt := StandardMaterial3D.new(); mt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; mt.albedo_color = x[2]; m.material_override = mt
+		m.position = Vector3(x[0], 0.05, x[1]); add_child(m); _var_cizgi.append(m)
+func _ofs_cizgi_sil():
+	for c in _var_cizgi: c.queue_free()
+	_var_cizgi = []
+func _ofs_tekrar_adim(dt: float):
+	var T: Dictionary = TEK.ofs; var onceki := int(TEK.kf) if TEK.has("bir") else -1; TEK["bir"] = true; var gec: bool = TEK.get("gec", false)
+	if ag_rol == "host" and int(T.takim) == 1 and _uzak.get("c") is Dictionary and _uzak_yeni(_uzak.c, "tgec") > 0: gec = true
+	if TEK.kf >= T.dur_kare and TEK.dur < OFS_DONDUR:
+		if TEK.dur == 0.0: _ofs_cizgiler(T); hud.var_kutu = ""; hud.var_bant = "OFSAYT"; hud.var_alt = ("Fark %.2f m · %s önde" % [maxf(0.05, T.fark), T.ad]).replace(".", ","); hud.var_renk = Color("#d8443a")
+		TEK.dur += dt; TEK.kf = T.dur_kare; if onceki != int(TEK.kf) or TEK.dur <= dt: _kayit_kare(TEK.kf, onceki, 0.0)
+	else: TEK.kf = minf(TEK.kf + dt * KAYIT_HZ * 0.55, _kayit.size() - 1.0); _kayit_kare(TEK.kf, onceki, 0.55)
+	TEK.kam = _ofs_kamera(T, TEK.dur, dt)
+	if TEK.kf >= _kayit.size() - 1 or gec:
+		TEK["bitiyor"] = true; _tekrar_dugme(false); var r: Array = _boya_renk[-T.takim]
+		gecis().oynat(r[0], r[1], func(): if durum == "tekrar" and TEK.has("ofs"): _ofs_tekrar_bitir())
+func _ofs_tekrar_bitir():   # oyuncular serbest vuruş düzenine döner
+	var E := TEK; _ofs_cizgi_sil(); _kayit = E.kayit; TEK = {}; hud.var_kutu = "VAR"; hud.var_bant = ""; hud.var_alt = ""; hud.var_ekran = false; hud.tekrar_gizle = false; hud.ekran_etiket = "VAR · TEKRAR"; hud.pas_bas = false; hud.sut_birakti = -1.0; halka.visible = true
+	for i in mini(oyuncular.size(), E.geri.size()): var q = oyuncular[i]; q.an_birak(); q.visible = not q.dis; q.position = E.geri[i][0]; q.rotation.y = E.geri[i][1]; q.hiz = E.geri[i][2]
+	for x in E.hk: x[0].position = x[1]; x[0].rotation.y = x[2]
+	top.position = E.top[0]; top.hiz = E.top[1]; top.sahip = E.top[2]; durum = "duran"; durum_sure = E.sure
+	kamera.position = Vector3(clampf(top.position.x, -46, 46), 14.5, 39.0); _kam_hedef = Vector3(kamera.position.x, 0, -2); kamera.fov = 29.0
+	if has_meta("test_ofs"): print("SENARYO OFSAYT TEKRARI BITTI durum=%s atici=%s" % [durum, duran_oyuncu != null])
 
 # Her karede topa son dokunanı izler: ofsayt, dolaylı serbest vuruş ve asist için (saha.html topaDokundu)
 func _dokunus_izle():
@@ -8702,4 +9238,4 @@ func _ant_korner_atici():
 	set_meta("korner_atici", l[(l.find(duran_oyuncu) + 1) % l.size()]); _ant_kur()
 
 ##### main.gd (yalnız işlev adları)
-dizilis_yerleri _ready _dunya _saha _malzeme _kutu _stadyum _stat_uygula _kaleler _forma _yerinde_animasyon _takimlar _baslama_vurusu _gol_oldu _gol_iptal_faul _gol_iptal_ofs kisa_kod yazi_rengi _serbest hud_tabela _gol_say _out_oldu _ek_test _ara_test _kol_test _process _3b_guncelle _kaydirma_gecir _kaydir_test _dokunus _surukle _physics_process hy _duran_bekliyor _kullanici _oyuncu_degistir _orta_uygun _verkac_dene _verkac_adim _pas _sut _kapali _top_kontrol _ceza_sahasinda _yapay_zeka _varis _bolge _talimat _son_savunmaci _topla_karar _en_yakin_rakip _kaleci _duran_ai _kamera _duran_kamera _senaryo _tr_buyuk _kisa _veri_hazir _klip_test _medya_test ozel_uygula _ozel_test _takimlari_kur _renk_farki _boya _isimler _giristen_sonra _menu_goster _mac_baslat _baslama_yer _mac_gir _cikis _ayar_uygula _perf_adim _perf_yaz _dizilis_uygula _ekonomi_dongu _bildir _bildir_goster bos_istat _yon_ayarla sure_ayarla _mac_sifirla mac_saniye mac_dakika mac_ek_dakika _saat_metni _saat_adim _uzatma_ver canli_olay _olay _devre_arasi _ikinci_yari _mac_bitti _toren_uygun mac_puani mac_mvp sonuc_paylasilir sonuc_verisi _takim_yonetici sonuc_paylas sonuc_gorsel mac_ici_kadro _toren dizilis_adi figur_yap _oncesi_ac _oncesi_bilgi mac_sonucu _ofs_temizle _ofs_hesapla _ofs_cal _dokunus_izle _dogso _faul _kart_ver _kirmizi _kayma_temas _sek _ai_kayma _duran_baslat _duran_atici _atici_yer _atici_geliyor _baraj_kur _duran_hedef degisim_iste _degisim_uygula _ekran _panel_kapat _duraklat _devam _devre_paneli _mac_sonu_paneli _mactan_cik _test_ekran _s _kart_ses _direk _ant_basla _ant_kur _ant_sonuc _ant_adim _kullanici_kaleci _kamera_dunya _penalti_vur _hedef_hiz _pen_dal _hrk_basla _hrk_temizle _hrk_halka _hrk_koni _hrk_gizle _hrk_goster _hrk_top_basina _hrk_kur _hrk_kapi_yeni _hrk_panel _hrk_en_iyi _hrk_en_iyi_yaz _hrk_rekor _hrk_sonuc _hrk_seri_sonuc _hrk_test _hrk_kale_cikis _orta_yukseklik _hrk_kafa_vur _hrk_ai _hrk_adim _hrk_pas_ver _hrk_oto dinamik_kat _gecmis _gecmis_yaz _pas_manuel _kamera_modu _nitelik_ata _hiz_katlari _nit_taban _kond_carpan _moral_sifirla _moral_gol _nit_guncelle _kondisyon_adim _sakatlik_ver _oyist _gelisim_mac_sonu _sutcu _takim_uyum_kat _yorgunluk_yaz _hud_kond _sakat_test _kaleci_elde _kullanici_kaleci_elde _elde_test _hakemleri_kur _resmi_hareket _hk_yumusat _ofs_cizgi_x _hakemler_adim _hakem_kart _hakem_gosterir _bayrak_kaldir _yan_hakem_tac _var_pen_yok _var_pen_var _var_sari klip _klip_ekle _kayit_adim _ofs_foto _var_ofs_incele _var_uygun _var_baslat _var_monitor_kur _var_adim var_yayin _var_karar_goster _var_bitir _var_tekrar_hazirla _cizgi _var_tekrar_adim _var_tekrar_bitir _var_kamera _var_kacan_kontrol _bos _kacan_pen _kacan_serbest _var_gol_test _var_faul_test gecis _tekrar_dugme _gol_tekrar_basla _gol_tekrar_bitir _tekrar_aci _gol_tekrar_adim _kayit_kare _pen_atis_gerekli _pen_atis_baslat _pen_atici_sec _pen_atis_kur _pen_atis_adim _pen_sonuc _pen_karar _pen_atis_bitir _pen_mac_bitir _hava_aktif _hava_fizik _top_fizik_uygula _hava_uygula _yagis_kur _talimat_test _kamera_degistir kontrol_duzen_ac _kontrol_duzen_bitti _baski_kosulu _kaleci_cik_kosulu _kaleci_cik _beceri _beceri_adim _mudahale _zaman _oto_kontrol _kontrol_test _ag_kur ag_mac_baslat _oda_kadro _oda_kadro_uygula _en_yakin _ag_girdi_al konuk_degisim benim_no kaleci_rengi sort_rengi _uzak_yeni _uzak_oyuncu _y2 _ag_diz _ag_host_adim _baglam_on _stad_adi _baglam_son _mvp_paket _ag_konuk_girdi _ag_girdi_yaz _ag_paket_al _ag_ara _konuk_adim _bag_basla _bag_kapat _bag_durdur _bag_adim _hukmen_bitir _aktif_oda_yaz _aktif_oda_sil _kurtar_adim _geri_don_kontrol _geri_don_uygula ag_birak cihaz_puani _oda_kod_uret oda_olustur oda_gir _oda_mac_birak _oda_mac_dinle _konuk_bitir _oda_dinlemeye_basla _oda_isle rovans_iste rovans_durum _rovans_izle oda_baslat oda_cik _ag_test_yaz lig_taraf lig_lobi_gir _lobi_adim _lig_baglam _ev_olay _istat_ev_dep _lig_canli_adim _lig_sonuc_yaz _mac_sonu_kayit _lig_canli_ek _hava_deg_kur _hava_deg_adim _hava_gecis_baslat _hava_gecis_adim _konuk_hava _egt_olay _egt_girdi _egt_basla _egt_kilit _egt_adim_kur _egt_top_uzak _egt_sut_kur egt_sut_konum egt_sut_oyuncu _egt_halka_koy _egt_tuslar _egt_metin _egt_kart_ciz _egt_adim _egt_temizle _egt_bitir _hava_topu _top_blok _kafa_dene _kafa_vur _kafa_uzaklastir korner_var_sec _korner_kur _korner_vur _ucus_y _baraj_ustu _serbest_vur _baraj_kosul baraj_zipla baraj_kisi_sec _duran_panel _ant_korner_atici
+dizilis_yerleri _ready _dunya _saha _malzeme _kutu _stadyum _stat_uygula _kaleler _forma _yerinde_animasyon _takimlar _baslama_vurusu _gol_oldu _gol_iptal_faul _gol_iptal_ofs kisa_kod yazi_rengi _serbest hud_tabela _gol_say _out_oldu _ek_test _dok_f _dok _giris_bot _ara_test _kol_test _process _3b_guncelle _kaydirma_gecir _kaydir_test _dokunus _surukle _physics_process hy _duran_bekliyor _kullanici _oyuncu_degistir _orta_uygun _verkac_dene _verkac_adim _pas _sut _kapali _top_kontrol _ceza_sahasinda _yapay_zeka _varis _bolge _talimat _son_savunmaci _topla_karar _en_yakin_rakip _kaleci _duran_ai _kamera _duran_kamera _senaryo _tr_buyuk _kisa _veri_hazir _klip_test _medya_test ozel_uygula _ozel_test _takimlari_kur _renk_farki _boya _isimler _giristen_sonra _menu_goster _mac_baslat _baslama_yer _mac_gir _cikis _ayar_uygula _perf_adim _perf_yaz _dizilis_uygula _ekonomi_dongu _bildir _bildir_goster bos_istat _yon_ayarla sure_ayarla _mac_sifirla mac_saniye mac_dakika mac_ek_dakika _saat_metni _saat_adim _uzatma_ver canli_olay _olay _devre_arasi _ikinci_yari _mac_bitti _toren_uygun mac_puani mac_mvp sonuc_paylasilir sonuc_verisi _takim_yonetici sonuc_paylas sonuc_gorsel mac_ici_kadro _toren dizilis_adi figur_yap _oncesi_ac _oncesi_bilgi mac_sonucu _ofs_temizle _ofs_hesapla _ofs_cal _ofs_tekrar_hazirla _ofs_tekrar_basla _ofs_kamera _ofs_cizgiler _ofs_cizgi_sil _ofs_tekrar_adim _ofs_tekrar_bitir _dokunus_izle _dogso _faul _kart_ver _kirmizi _kayma_temas _sek _ai_kayma _duran_baslat _duran_atici _atici_yer _atici_geliyor _baraj_kur _duran_hedef degisim_iste _degisim_uygula _ekran _panel_kapat _duraklat _devam _devre_paneli _mac_sonu_paneli _mactan_cik _test_ekran _s _kart_ses _direk _ant_basla _ant_kur _ant_sonuc _ant_adim _kullanici_kaleci _kamera_dunya _penalti_vur _hedef_hiz _pen_dal _hrk_basla _hrk_temizle _hrk_halka _hrk_koni _hrk_gizle _hrk_goster _hrk_top_basina _hrk_kur _hrk_kapi_yeni _hrk_panel _hrk_en_iyi _hrk_en_iyi_yaz _hrk_rekor _hrk_sonuc _hrk_seri_sonuc _hrk_test _hrk_kale_cikis _orta_yukseklik _hrk_kafa_vur _hrk_ai _hrk_adim _hrk_pas_ver _hrk_oto dinamik_kat _gecmis _gecmis_yaz _pas_manuel _kamera_modu _nitelik_ata _hiz_katlari _nit_taban _kond_carpan _moral_sifirla _moral_gol _nit_guncelle _kondisyon_adim _sakatlik_ver _oyist _gelisim_mac_sonu _sutcu _takim_uyum_kat _yorgunluk_yaz _hud_kond _sakat_test _kaleci_elde _kullanici_kaleci_elde _elde_test _hakemleri_kur _resmi_hareket _hk_yumusat _ofs_cizgi_x _hakemler_adim _hakem_kart _hakem_gosterir _bayrak_kaldir _yan_hakem_tac _var_pen_yok _var_pen_var _var_sari klip _klip_ekle _kayit_adim _ofs_foto _var_ofs_incele _var_uygun _var_baslat _var_monitor_kur _var_adim var_yayin _var_karar_goster _var_bitir _var_tekrar_hazirla _cizgi _var_tekrar_adim _var_tekrar_bitir _var_kamera _var_kacan_kontrol _bos _kacan_pen _kacan_serbest _var_gol_test _var_faul_test gecis _tekrar_dugme _gol_tekrar_basla _gol_tekrar_bitir _tekrar_aci _gol_tekrar_adim _kayit_kare _pen_atis_gerekli _pen_atis_baslat _pen_atici_sec _pen_atis_kur _pen_atis_adim _pen_sonuc _pen_karar _pen_atis_bitir _pen_mac_bitir _hava_aktif _hava_fizik _top_fizik_uygula _hava_uygula _yagis_kur _talimat_test _kamera_degistir kontrol_duzen_ac _kontrol_duzen_bitti _baski_kosulu _kaleci_cik_kosulu _kaleci_cik _beceri _beceri_adim _mudahale _zaman _oto_kontrol _kontrol_test _ag_kur ag_mac_baslat _oda_kadro _oda_kadro_uygula _en_yakin _ag_girdi_al konuk_degisim benim_no kaleci_rengi sort_rengi _uzak_yeni _uzak_oyuncu _y2 _ag_diz _ag_host_adim _baglam_on _stad_adi _baglam_son _mvp_paket _ag_konuk_girdi _ag_girdi_yaz _ag_paket_al _ag_ara _konuk_adim _bag_basla _bag_kapat _bag_durdur _bag_adim _hukmen_bitir _aktif_oda_yaz _aktif_oda_sil _kurtar_adim _geri_don_kontrol _geri_don_uygula ag_birak cihaz_puani _oda_kod_uret oda_olustur oda_gir _oda_mac_birak _oda_mac_dinle _konuk_bitir _oda_dinlemeye_basla _oda_isle rovans_iste rovans_durum _rovans_izle oda_baslat oda_cik _ag_test_yaz lig_taraf lig_lobi_gir _lobi_adim _lig_baglam _ev_olay _istat_ev_dep _lig_canli_adim _lig_sonuc_yaz _mac_sonu_kayit _lig_canli_ek _hava_deg_kur _hava_deg_adim _hava_gecis_baslat _hava_gecis_adim _konuk_hava _egt_olay _egt_girdi _egt_basla _egt_kilit _egt_adim_kur _egt_top_uzak _egt_sut_kur egt_sut_konum egt_sut_oyuncu _egt_halka_koy _egt_tuslar _egt_metin _egt_kart_ciz _egt_adim _egt_temizle _egt_bitir _hava_topu _top_blok _kafa_dene _kafa_vur _kafa_uzaklastir korner_var_sec _korner_kur _korner_vur _ucus_y _baraj_ustu _serbest_vur _baraj_kosul baraj_zipla baraj_kisi_sec _duran_panel _ant_korner_atici
