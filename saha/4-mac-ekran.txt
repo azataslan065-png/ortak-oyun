@@ -4146,6 +4146,7 @@ var _govde: VBoxContainer
 var _sec_saha = null
 var _sec_yedek := -1
 var _geri: Callable
+var degisimde := false      # oyuncu değişikliği paneli açık (klavyede R kapatır)
 
 func kur(a):
 	ana = a
@@ -4154,6 +4155,7 @@ func kur(a):
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 func _cerceve(baslik: String, genislik := 620.0) -> VBoxContainer:
+	degisimde = false
 	for c in get_children(): c.queue_free()
 	var arka := ColorRect.new(); arka.color = ZEMIN; arka.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(arka)
 	var m := CenterContainer.new(); m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(m)
@@ -4179,6 +4181,7 @@ func _skor_satiri() -> Control:
 
 # Orta kart (saha.html .panel .card): koyu perde + yuvarlak kart; dönen: içerik kutusu
 func _kart(gen: float, z := Color("#111a23"), perde := Color(0.012, 0.03, 0.02, 0.8)) -> VBoxContainer:
+	degisimde = false
 	for c in get_children(): c.queue_free()
 	var arka := ColorRect.new(); arka.color = perde; arka.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(arka)
 	var m := CenterContainer.new(); m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(m)
@@ -4283,6 +4286,7 @@ func _degisim_ciz(mesaj: String):
 		sr.add_child(_buton("%s  %s  · %s" % [p.get("no", ""), p.get("ad", ""), p.get("mevki", "")], i == _sec_yedek, func(): _sec_yedek = ii; _degisim_ciz(""), 15))
 	if mesaj != "": v.add_child(_e(mesaj, 15, KIRMIZI))
 	var alt := HBoxContainer.new(); alt.add_theme_constant_override("separation", 10); v.add_child(alt)
+	degisimde = true
 	var b1 := _buton("← Geri", false, func(): _geri.call()); b1.size_flags_horizontal = Control.SIZE_EXPAND_FILL; alt.add_child(b1)
 	var b2 := _buton("Değiştir", true, func(): _degistir()); b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b2.disabled = _sec_saha == null or _sec_yedek < 0 or kalan <= 0
@@ -4324,6 +4328,7 @@ func _genis(im: String, ik: int, m: String, alt: String, f: Callable, ana_: bool
 var _pay: Button
 func mac_sonu():
 	ana.hud.visible = false
+	degisimde = false
 	for c in get_children(): c.queue_free()
 	var arka := ColorRect.new(); arka.color = Color(0.016, 0.03, 0.024, 0.32); arka.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(arka)
 	var kok := VBoxContainer.new(); kok.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); kok.offset_top = 16; kok.offset_bottom = -12; kok.alignment = BoxContainer.ALIGNMENT_CENTER; kok.add_theme_constant_override("separation", 11); add_child(kok)
@@ -4397,7 +4402,7 @@ func mac_sonu():
 	if not ana.klipler.is_empty() and preload("res://scripts/medya.gd").kayit_var():   # golleri video olarak kaydet (#msKlipler)
 		var ks := HFlowContainer.new(); ks.alignment = FlowContainer.ALIGNMENT_CENTER; ks.add_theme_constant_override("h_separation", 8); ks.add_theme_constant_override("v_separation", 8); ks.custom_minimum_size.x = 560; ic.add_child(ks)
 		for an in ana.klipler:
-			var et: String = "%s %d'" % [an.ad if an.ad != "" else "Gol", an.dk]; var kb := _alt("Golü kaydet · " + et, 0, false); kb.add_theme_font_size_override("font_size", 15); kb.custom_minimum_size.y = 40; ks.add_child(kb)
+			var et: String = "%d' %s · %s" % [an.dk, an.ad if an.ad != "" else "Gol", ana.ev_tam if an.gi == 0 else ana.dep_tam]; var kb := _alt("Golü kaydet · " + et, 0, false); kb.add_theme_font_size_override("font_size", 15); kb.custom_minimum_size.y = 40; ks.add_child(kb)
 			kb.pressed.connect(func():
 				if ana.klip().suruyor: return
 				kb.disabled = true; kb.text = et + " · %0"
@@ -4507,6 +4512,7 @@ var var_bant := ""          # adım 8d: VAR bandı (skorun altında)
 var var_alt := ""
 var var_renk := Color("#8b5cf6")
 var var_ekran := false       # tekrar sırasında yayın çerçevesi
+var ag_cubuk := []          # çevrimiçi maçta bağlantı kalitesi [yöneten, konuk] 0-4 (skorbordun iki yanında)
 var ekran_etiket := "VAR · TEKRAR"
 var pen_tablo := {}          # penaltı atışları tablosu: a, b (true/false listeleri), baslik, ev, dep
 var egt_gorunur = null        # kontrol eğitimi: görünen düğmeler ("stick", "kos", "pas", "mud", "sut"); null = hepsi
@@ -4577,7 +4583,7 @@ func agirlik_seviye() -> int:
 	return 3 if a > 0 else (1 if a < 0 else 2)
 
 func agirlik_sec(i: int):
-	ana.ayarlar.yaz("agirlik", AGIRLIK_SV[i][2]); ana.ayarlar.yaz("baski", AGIRLIK_SV[i][3]); agirlik_acik = 1.4
+	ana.ayarlar.yaz("agirlik", AGIRLIK_SV[i][2]); ana.ayarlar.yaz("baski", AGIRLIK_SV[i][3]); agirlik_acik = 1.4; goster("Takım ağırlığı: " + String(AGIRLIK_SV[i][0]), 0.9)
 
 func _ust_dokun(p: Vector2) -> bool:
 	if agirlik_acik > 0.0:
@@ -4734,7 +4740,7 @@ func _tabela() -> Rect2:
 		return cam
 	var fk := int(13 * k); var fs := int(19 * k); var ft := int(12.5 * k)
 	var kw := [_gen(T.Y9, kod[0], fk) + 22 * k, _gen(T.Y9, kod[1], fk) + 22 * k]
-	var sm := "%d - %d" % skor_s; var sw := _gen(T.Y9, sm, fs) + 22 * k; var tw := maxf(_gen(T.Y8, dakika, ft), 34 * k) + 18 * k + (_gen(T.Y8, ek_metin, int(11 * k)) + 6 * k if ek_metin != "" else 0.0)
+	var sm := "%d - %d" % skor_s; var sw := _gen(T.Y9, sm, fs) + 22 * k + (34 * k if ag_cubuk.size() == 2 else 0.0); var tw := maxf(_gen(T.Y8, dakika, ft), 34 * k) + 18 * k + (_gen(T.Y8, ek_metin, int(11 * k)) + 6 * k if ek_metin != "" else 0.0)
 	cam = Rect2(0, 0, 8 * k + kw[0] + sw + kw[1] + 8 * k + tw, h)
 	draw_circle(Vector2(-100, -100), 1, Color.WHITE)
 	_yuv_kutu(cam, Color(0.03, 0.055, 0.043, 0.78), 14 * k, Color(1, 1, 1, 0.14))
@@ -4742,6 +4748,14 @@ func _tabela() -> Rect2:
 	for i in 2:
 		if i == 1: x += sw + 4 * k
 		_yuv_kutu(Rect2(x, 4 * k, kw[i], h - 8 * k), renk[i], 9 * k); draw_string(T.Y9, Vector2(x + 11 * k, by + fk * 0.36), kod[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fk, yazi[i]); x += kw[i]
+	if ag_cubuk.size() == 2:   # şebeke çubukları (odaAgCubuk): solda odayı kuranın, sağda konuğun kendi ölçümü
+		for i in 2:
+			var sv := int(ag_cubuk[i]); var ax: float = 4 * k + kw[0] + 5 * k if i == 0 else 4 * k + kw[0] + sw - 17 * k
+			for j in 4:
+				var bh: float = (4.0 + 3.0 * j) * k; var rk := Color(1, 1, 1, 0.22)
+				if sv == 0: rk = Color(0.9, 0.325, 0.24, 0.5 if Time.get_ticks_msec() % 1000 < 500 else 0.15)
+				elif j < sv: rk = Color("#34d27b") if sv >= 3 else (Color("#f0c14b") if sv == 2 else Color("#e5533d"))
+				draw_rect(Rect2(ax + j * 3.6 * k, by + 7 * k - bh, 2.4 * k, bh), rk)
 	draw_string(T.Y9, Vector2(4 * k + kw[0] + 2 * k, by + fs * 0.36), sm, HORIZONTAL_ALIGNMENT_CENTER, sw, fs, Color.WHITE)
 	x += 4 * k; draw_line(Vector2(x, 8 * k), Vector2(x, h - 8 * k), Color(1, 1, 1, 0.14), 1.0)
 	draw_string(T.Y8, Vector2(x + 9 * k, by + ft * 0.36), dakika, HORIZONTAL_ALIGNMENT_LEFT, -1, ft, Color(1, 1, 1, 0.92))
@@ -4917,7 +4931,8 @@ func kol_no() -> int:   # seçilen kol, yoksa ilk bağlı kol
 	var L := Input.get_connected_joypads()
 	if L.is_empty(): return 0 if has_meta("kol_test") else -1
 	for i in L: if String(kol_hrk.kolSec) != "" and Input.get_joy_name(i) == String(kol_hrk.kolSec): return i
-	return L[0]
+	return kol_son if L.has(kol_son) else L[0]
+var kol_son := -1          # en son tuşuna basılan / çubuğu oynatılan kol
 func kol_hareket() -> Vector2:   # hareket çubuğu: seçim, ters yön, ölü bölge ve tepki uygulanmış
 	var no := kol_no(); if no < 0: return Vector2.ZERO
 	var al := func(a: int, b: int): return Vector2(Input.get_joy_axis(no, a), Input.get_joy_axis(no, b))
@@ -4978,6 +4993,7 @@ static func kol_tus_adi(i) -> String:
 func duzen_ac():
 	_duzen_tmp = duzen.duplicate(true); duzen_modu = true; _surukle = ""; queue_redraw()
 
+func duzen_vazgec(): duzen_modu = false; emit_signal("duzen_bitti", false, {})
 func _duzen_alt() -> Array:
 	var o: float = clamp(size.y / 600.0, 0.8, 1.6)
 	var w := 150.0 * o; var h := 44.0 * o; var y := size.y * 0.5 - h * 0.5
@@ -4999,8 +5015,8 @@ func _duzen_input(e):
 					match b[1]:
 						"par-", "par+": ana.ayarlar.yaz("dokSaydam", clampf(saydam + (0.05 if b[1] == "par+" else -0.05), 0.15, 1.0))
 						"boy-", "boy+": ana.ayarlar.yaz("dokBoyut", clampf(boyut + (0.05 if b[1] == "boy+" else -0.05), 0.7, 1.5))
-						"sifirla": _duzen_tmp = {}
-						"vazgec": duzen_modu = false; emit_signal("duzen_bitti", false, {})
+						"sifirla": _duzen_tmp = {}; ana.ayarlar.yaz("dokSaydam", 1.0); ana.ayarlar.yaz("dokBoyut", 1.0)
+						"vazgec": duzen_vazgec()
 						"kaydet": duzen_modu = false; duzen = _duzen_tmp.duplicate(true); emit_signal("duzen_bitti", true, duzen)
 					queue_redraw(); return
 			var D := _dugmeler()
@@ -5139,14 +5155,35 @@ func _golcu(S: Array, an: Dictionary) -> int:
 	var b := 9 if an.gi == 0 else 20
 	for i in ana.oyuncular.size(): if String(ana.oyuncular[i].ad).ends_with(an.ad) and an.ad != "" and (i < 11) == (an.gi == 0): return i
 	return mini(b, ana.oyuncular.size() - 1)
-# Akışın sesi tek kanala: golde spiker, ev sahibi golünde gol müziği, tekrarda yorumcu (kayıtlı sesler)
+# Akışın sesi tek kanala (_klipAnlatimHazirla): maçta o an GERÇEKTEN söylenen cümle, ad ve anonslar aynı anda; golde anonsçunun çağrısı + tribünün
+# soyadı bağırışı + stadın gol müziği; tekrarda yorumcu. Cümleler sıraya girer, üst üste binmez.
 func _ses_hazirla(kare: int, gol: int, tek: int, an: Dictionary) -> PackedByteArray:
-	var L := []; var s = ana.ses
-	for x in [["spiker", "gol", float(gol) / FPS + 0.1, 1.0], ["yorumcu", "golY", float(tek) / FPS + 0.4, 1.0]]:
-		var k: Dictionary = s.kayit_sec(x[0], x[1], an.dk, [], 1); if k.is_empty(): continue
-		var a = await s.akis_al("", "kayit/" + String(k.get("d", ""))); if a: L.append([x[2], _coz(a, 9.0), x[3]])
-	if an.gi == 0:
-		var mz: Array = s.taraftar.get("golMuzik", []).map(func(x): return x.url); if mz.size() > 0: var a = await s.akis_al(mz[randi() % mz.size()]); if a: L.append([float(gol) / FPS + 2.6, _coz(a, float(kare - gol) / FPS), 0.45])
+	var L := []; var s = ana.ses; var gt := float(gol) / FPS; var tt := float(tek) / FPS; var uzun := float(kare) / FPS; var bit := 0.0; var spk_gol := false; var gor := {}
+	for c in s.calinan:
+		var t: float = gt + float(int(c.ts) - int(an.get("ts", 0))) / 1000.0; if t < 0.0 or t > tt - 0.5 or c.kd: continue
+		var P := []; var kl = c.get("klip"); var ky := String(kl.get("id", "")) if kl is Dictionary else "|".join(c.u); if gor.has(ky): continue
+		if c.an and c.u.any(func(u): return u == s._anons_url("_golBagir") or u == s._anons_url("_gol")): continue   # gol anonsu aşağıda eklenir
+		if kl is Dictionary: P = [await s.akis_al("", "kayit/" + String(kl.get("d", "")))]
+		else: for u in c.u: P.append(await s.akis_al(u))
+		P = P.filter(func(a): return a != null); if P.is_empty(): continue
+		gor[ky] = 1; if kl is Dictionary and c.r == "spiker" and (kl.get("tur", []) as Array).any(func(x): return String(x).begins_with("gol")): spk_gol = true
+		var b := maxf(t, bit); if b > tt - 0.3: break
+		for a in P: var o := _coz(a, 9.0); L.append([b, o, 1.0]); b += o.size() / float(s.HZ)
+		bit = b + 0.12
+	if not spk_gol:
+		var k: Dictionary = s.kayit_sec("spiker", "gol", an.dk, [], 1); var a = await s.akis_al("", "kayit/" + String(k.get("d", ""))) if not k.is_empty() else null
+		if a: var o := _coz(a, 9.0); var b := maxf(gt + 0.1, bit); L.append([b, o, 1.0]); bit = b + o.size() / float(s.HZ) + 0.12
+	var G := {}; for x in s.gol_cagri: if absi(int(x.ts) - int(an.get("ts", 0))) < 25000 and (G.is_empty() or absi(int(x.ts) - int(an.ts)) < absi(int(G.ts) - int(an.ts))): G = x
+	var muz := String(G.get("muzik", "")); var gb := maxf(gt + 0.6, bit)
+	for u in G.get("a1", []) + ([G.soy] if String(G.get("soy", "")) != "" else []):
+		var a = await s.akis_al(u); if a == null: continue
+		var o := _coz(a, 6.0); if gb + o.size() / float(s.HZ) > uzun - 0.5: break
+		L.append([gb, o, 1.1 if u != G.get("soy", "") else 0.9]); gb += o.size() / float(s.HZ); bit = gb + 0.12
+	if muz == "" and an.gi == 0: var mz: Array = s.taraftar.get("golMuzik", []).map(func(x): return x.url); if mz.size() > 0: muz = mz[randi() % mz.size()]
+	if muz != "": var a = await s.akis_al(muz); if a: L.append([maxf(gt + 2.6, gb + 0.2), _coz(a, maxf(1.0, uzun - gb)), 0.45])
+	var ky2: Dictionary = s.kayit_sec("yorumcu", "golY", an.dk, [], 1)
+	if not ky2.is_empty(): var a = await s.akis_al("", "kayit/" + String(ky2.get("d", ""))); if a: L.append([maxf(tt + 0.4, bit), _coz(a, 9.0), 1.0])
+	if ana.has_meta("klip_ses_dok"): print("KLIP SES ", L.map(func(x): return [snappedf(x[0], 0.1), snappedf(x[1].size() / float(s.HZ), 0.1), x[2]]))
 	return _ses_karistir(kare, gol, tek, L)
 func _coz(a: AudioStream, sn: float) -> PackedFloat32Array:   # akışı tek kanal örneklere açar, cümleyi eşit yüksekliğe getirir
 	var hz: float = ana.ses.HZ; var mh := AudioServer.get_mix_rate(); var p := a.instantiate_playback(); p.start(0.0); var uz := minf(a.get_length() if a.get_length() > 0.0 else sn, sn); var F := p.mix_audio(1.0, int(uz * mh)); var n := int(F.size() * hz / mh); var o := PackedFloat32Array(); o.resize(n); var t := 0.0; var tp := 0.001
@@ -5339,10 +5376,10 @@ func _pencere(takim: int, ts: int) -> Array:   # _ozetPencere: pozisyonun başı
 		if _sicrama(tampon[q], tampon[q - 1]): son = q - 1; break
 	return [bas, son] if son - bas >= 8 else []
 func ozet(tur: String, metin: String, gecikme: float, takim: int):
-	var ts := Time.get_ticks_msec(); var al := func(): _ozet_al(tur, metin, takim, ts)
+	var ts := Time.get_ticks_msec(); var dk0: int = ana.mac_dakika(); var al := func(): _ozet_al(tur, metin, takim, ts, dk0)
 	if gecikme > 0.0: bekleyen.append([ts + int(gecikme * 1000.0), al]); bekleyen.sort_custom(func(a, b): return a[0] < b[0])
 	else: al.call()
-func _ozet_al(tur: String, metin: String, takim: int, ts: int):
+func _ozet_al(tur: String, metin: String, takim: int, ts: int, dk0 := -1):
 	var p := _pencere(takim, ts); if p.is_empty(): return
 	var s := Time.get_ticks_msec(); if tur == "firsat" and anlar.any(func(x): return s - x.ts < 2600): return
 	if tur != "firsat":
@@ -5357,7 +5394,7 @@ func _ozet_al(tur: String, metin: String, takim: int, ts: int):
 		return k / 10.0
 	var sz: Array = ana.ses.soz_gunluk.filter(func(c): return c.ts >= t0 - 200 and c.ts <= t1 + 600).map(func(c): return {"t": idx.call(c.ts), "r": c.r, "m": c.m}); sz.sort_custom(func(a, b): return a.t < b.t)
 	var ss: Array = ana.ses.ses_gunluk.filter(func(c): return c.ts >= t0 - 100 and c.ts <= t1 + 100).slice(-160).map(func(c): return [idx.call(c.ts), c.k, c.a, c.b])
-	var bh: bool = ana.lig_fk == null or bool(ana.lig_fk.benTarafHome); var a := {"tur": tur, "metin": metin, "dk": ana.mac_dakika(), "veri": V, "ts": s, "ots": ts, "soz": sz, "ses": ss, "xs": 1 if V[-1].t.x >= 0 else -1, "zs": 1 if V[-1].t.z >= 0 else -1, "sk": [ana.skor[0], ana.skor[1]] if bh else [ana.skor[1], ana.skor[0]]}
+	var bh: bool = ana.lig_fk == null or bool(ana.lig_fk.benTarafHome); var a := {"tur": tur, "metin": metin, "dk": dk0 if dk0 >= 0 else ana.mac_dakika(), "veri": V, "ts": s, "ots": ts, "soz": sz, "ses": ss, "xs": 1 if V[-1].t.x >= 0 else -1, "zs": 1 if V[-1].t.z >= 0 else -1, "sk": [ana.skor[0], ana.skor[1]] if bh else [ana.skor[1], ana.skor[0]]}
 	if takim != 0: a["gt"] = 0 if (takim == 1) == bh else 1
 	anlar.append(a)
 	if anlar.size() > 24:
@@ -5522,11 +5559,18 @@ func _ozet_yaz(fk: Dictionary):   # ozetYukle
 
 # ── MAÇ SONU: istatistiklerin arkasında önemli anlar sırayla oynar (saha.html OZET.aktif) ──
 var oynat := {}
+const T_ = preload("res://scripts/tema.gd")
+const AN_AD := {"gol": "GOL", "kart": "SARI KART", "kirmizi": "KIRMIZI KART", "penalti": "PENALTI", "firsat": "POZİSYON", "kurtaris": "KURTARIŞ", "serbest": "SERBEST VURUŞ", "direk": "DİREK", "var": "VAR"}
+var _et_kat: CanvasLayer
+var ses_kopya := []
+var _et: Label             # #msEtiket: arkada dönen an (dakika · tür · oyuncu)
 func oynat_basla():
 	bekleyenler(); if anlar.is_empty(): return
+	ses_kopya = ana.ses.ses_gunluk.duplicate(); _et_kat = CanvasLayer.new(); _et_kat.layer = 7; add_child(_et_kat); _et = Label.new(); _et.position = Vector2(20, 17); _et.add_theme_font_override("font", T_.Y8); _et.add_theme_font_size_override("font_size", 17); _et.add_theme_stylebox_override("normal", T_.kutu(Color(0, 0, 0, 0.45), 16, Color(0, 0, 0, 0), 14, 8)); _et.visible = false; _et_kat.add_child(_et)
 	oynat = {"i": -1, "k": 0.0, "kam": null, "hl": ana.halka.visible}; ana.halka.visible = false; var c := Camera3D.new(); c.keep_aspect = Camera3D.KEEP_WIDTH; c.far = 600.0; add_child(c); c.current = true; oynat.kam = c; _sonraki()
 func oynat_dur():
 	if oynat.is_empty(): return
+	if is_instance_valid(_et_kat): _et_kat.queue_free()
 	if oynat.kam: oynat.kam.queue_free()
 	ana.halka.visible = oynat.get("hl", true); oynat = {}; ana.kamera.current = true
 	for q in ana.oyuncular: q.an_birak(); q.visible = not q.dis
@@ -5534,7 +5578,11 @@ func _sonraki(): oynat.i = (oynat.i + 1) % anlar.size(); oynat.k = 0.0
 func _oynat_adim(dt):
 	var a: Dictionary = anlar[oynat.i]; var V: Array = a.veri; oynat.k += dt * 10.0 * (0.55 if a.tur == "gol" and oynat.k > V.size() - 22 else 0.9)
 	if oynat.k >= V.size() - 1: _sonraki(); return
-	var i := int(oynat.k); var u: float = oynat.k - i; kare_uygula(V, oynat.k); var f: Dictionary = V[i]; var g: Dictionary = V[i + 1]
+	if is_instance_valid(_et): _et.visible = true; _et.text = "%d' %s%s" % [int(a.get("dk", 0)), AN_AD.get(a.tur, ""), (" · " + String(a.metin)) if String(a.get("metin", "")) != "" else ""]
+	var i := int(oynat.k); var u: float = oynat.k - i; kare_uygula(V, oynat.k)
+	if i != int(oynat.get("ses", -1)):   # maçta o an çalan sesler (an.ses)
+		oynat["ses"] = i; for s in ses_kopya: if int(s.ts) > int(V[maxi(0, i - 1)].ts) and int(s.ts) <= int(V[i].ts): ana.ses.uzak_ses(s.k, s.a, s.b)
+	var f: Dictionary = V[i]; var g: Dictionary = V[i + 1]
 	var c: Camera3D = oynat.kam; var p := Vector3(f.k[0], f.k[1], f.k[2]).lerp(Vector3(g.k[0], g.k[1], g.k[2]), u); var b := Vector3(f.k[3], f.k[4], f.k[5]).lerp(Vector3(g.k[3], g.k[4], g.k[5]), u)
 	if p.distance_to(b) > 0.1: c.look_at_from_position(p, b)
 	c.fov = clampf(lerpf(f.k[6], g.k[6], u), 5.0, 120.0)
@@ -5556,14 +5604,23 @@ var _tekrar := 0.0
 var _once := {}
 var _ciz: Control
 func _ready():
-	layer = 90; process_mode = Node.PROCESS_MODE_ALWAYS; _ciz = Control.new(); _ciz.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); _ciz.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(_ciz)
+	Input.joy_connection_changed.connect(_kol_degisti); layer = 90; process_mode = Node.PROCESS_MODE_ALWAYS; _ciz = Control.new(); _ciz.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); _ciz.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(_ciz)
 	_ciz.draw.connect(func():
 		if aktif and is_instance_valid(odak) and odak.is_visible_in_tree(): _ciz.draw_style_box(_kutu(), odak.get_global_rect().grow(4)))
 static func _kutu() -> StyleBoxFlat:
 	var s := StyleBoxFlat.new(); s.bg_color = Color(1, 0.85, 0.2, 0.08); s.border_color = Color("#ffd84a"); s.set_border_width_all(3); s.set_corner_radius_all(16); return s
+func _kol_degisti(no: int, bagli: bool):   # kol bağlandı / ayrıldı
+	if not bagli: aktif = false; odak = null; return
+	ana._bildir("Kol bağlandı")
+	if ana.ayarlar.al("kolAtamaGoruldu", false) or ana.oyun_acik or ana.menu == null or not ana.menu.is_visible_in_tree(): return
+	ana.ayarlar.yaz("kolAtamaGoruldu", true); ana.menu._ac("kol")   # bu cihazda ilk bağlantı: tuş atama ekranı
 func _input(e):
+	if (e is InputEventJoypadButton and e.pressed) or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.5 and e.axis < 4): ana.hud.kol_son = e.device
+	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode in [KEY_R, KEY_P] and ana.mac_katman != null and ana.mac_katman.visible and ana._mac_panel != null and ana._mac_panel.degisimde: ana._mac_panel._geri.call(); get_viewport().set_input_as_handled(); return
 	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode in [KEY_P, KEY_ESCAPE] and ana.oyun_acik and not (get_viewport().gui_get_focus_owner() is LineEdit) and not ana.hud.tus_dinle.is_valid():
-		if get_tree().paused: ana._devam()
+		var k0 := _kapsam() if _panelde() else null
+		if k0 != null and e.physical_keycode == KEY_ESCAPE and _geri(k0): get_viewport().set_input_as_handled(); return
+		if _panelde(): ana._devam()
 		else: ana.hud.yeniden_bas = true
 	if e is InputEventKey and e.pressed and ana.hud and not ana.hud.tus_dinle.is_valid() and not (get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit):   # klavye: oklar gezer, Enter seçer, Esc geri
 		var y: Vector2i = {KEY_UP: Vector2i(0, -1), KEY_DOWN: Vector2i(0, 1), KEY_LEFT: Vector2i(-1, 0), KEY_RIGHT: Vector2i(1, 0)}.get(e.physical_keycode, Vector2i.ZERO); var tm: String = {KEY_ENTER: "menuSec", KEY_KP_ENTER: "menuSec", KEY_ESCAPE: "menuGeri"}.get(e.physical_keycode, "")
@@ -5573,16 +5630,26 @@ func _input(e):
 			else: _bas(k, tm)
 			get_viewport().set_input_as_handled()
 	if aktif and (e is InputEventScreenTouch or (e is InputEventMouseButton and e.pressed)): aktif = false; odak = null; _ciz.queue_redraw()
-func _notification(n):   # Android geri tuşu: pencereyi kapatır, maçı duraklatır / sürdürür, ana menüde çıkışı sorar
+func _notification(n):   # Android geri tuşu (__appGeri): açık pencere kapanır → maç duraklar / sürer → "Maça dön" → ana sekme → çıkış sorusu
 	if n != NOTIFICATION_WM_GO_BACK_REQUEST or ana == null: return
-	if get_tree().paused and ana.oyun_acik: ana._devam(); return
-	if ana.oyun_acik: ana.hud.yeniden_bas = true; return
+	if ana.bakim_ek and ana.bakim_ek.acik(): return
+	if ana.hud and ana.hud.duzen_modu: ana.hud.duzen_vazgec(); return
 	var k := _kapsam(); if k and _geri(k): return
+	if ana.oyun_acik:
+		if _panelde(): ana._devam()
+		else: ana.hud.yeniden_bas = true
+		return
 	if ana.menu and ana.menu.is_visible_in_tree():
+		var S: Array = ana.menu.sekme_dugme.keys().filter(func(x): return ana.menu.sekme_dugme[x].visible)
+		if S.size() > 0 and ana.menu.sekme != S[0]: ana.menu._ac(S[0]); return
 		if await ana.menu._onay("Çıkış", [], "SAHA kapatılsın mı?", "Kapat"): get_tree().quit()
 	else: get_tree().quit()
-func _geri(k: Node) -> bool:
-	for b in _ogeler(k): if b is Button and (b.text.begins_with("✕") or b.text.begins_with("‹") or b.text in ["Vazgeç", "Kapat", "Devam et", "Hayır"]): b.pressed.emit(); return true
+func _panelde() -> bool: return get_tree().paused or (ana.mac_katman != null and ana.mac_katman.visible)
+const GERI := ["✕", "×", "‹", "Hayır", "Kapat", "İptal", "Vazgeç", "Geri", "← ", "Tamam", "Maça dön", "Devam et", "Ana sayfaya dön"]
+func _geri(k: Node) -> bool:   # önce kapat / geri, sonra "Devam et" gibi asıl düğmeler
+	var L := _ogeler(k).filter(func(b): return b is Button)
+	for g in GERI:
+		for b in L: if b.text.strip_edges().begins_with(g) or (g == "Hayır" and b.text == "Sonra seç"): b.pressed.emit(); return true
 	return false
 func _kapsam() -> Node:   # en üstteki açık katman, onun da en üstteki penceresi
 	var en: CanvasLayer = null
@@ -5771,6 +5838,7 @@ func magaza_ac():   # Uygulama Merkezi'nde bu uygulamanın sayfası; kurulu değ
 func _process(dt):
 	_t += dt; if _t < 3.0: return
 	_t = 0.0; if ana.veri == null: return
+	_cihaz_karti()
 	_guncelle_bak(); if not ana.oyun_acik: return
 	var online: bool = ana.ag_rol != ""; var f := Engine.get_frames_per_second(); _yavas = _yavas + 3 if f > 0 and f < 20 and not get_tree().paused else 0
 	if _yavas >= 10 and not _dedi.has("kasma"): _dedi["kasma"] = 1; ana.hizmet.kayit("saha_grafik", "kasma", "Kasma: %d fps" % f, {"fps": f, "kalite": ana.ayarlar.al("kalite", "orta"), "gpu": RenderingServer.get_video_adapter_name(), "anlami": "Oyun 10 sn boyunca saniyede 20 karenin altında kaldı."})
@@ -5778,9 +5846,16 @@ func _process(dt):
 		if not _dedi.has("yok"): _dedi["yok"] = 1; ana._bildir("İnternet bağlantısı yok")
 	else: _dedi.erase("yok")
 	if online and not _dedi.has("tasarruf") and _tasarruf(): _dedi["tasarruf"] = 1; ana._bildir("Veri tasarrufu açık: online maçta gecikme olabilir.")
+	if online and ana.ag_ol.rtt > 350.0 and not _dedi.has("rtt"): _dedi["rtt"] = 1; ana.hizmet.kayit("saha_ag", "ag", "Online gecikme %d ms" % roundi(ana.ag_ol.rtt), {"rtt": "%dms" % roundi(ana.ag_ol.rtt), "anlami": "İki cihaz arasındaki gidiş-dönüş süresi yüksek.", "oneri": "Daha güçlü bağlantıdaki cihazın odayı kurması gecikmeyi azaltır."}); ana._bildir("Bağlantı zayıf: online maçta gecikme var. Wi-Fi ya da 4G önerilir.")
 	if not _dedi.has("pil"):
 		var p := pil()
 		if p[0] >= 0 and p[0] < 15 and not p[1]: _dedi["pil"] = 1; ana._bildir("Pil %%%d: telefon tasarruf modunda oyunu yavaşlatabilir." % p[0]); ana.hizmet.kayit("saha_oyun", "bilgi", "Düşük pil %%%d" % p[0], {"anlami": "Pil tasarrufu kare hızını düşürebilir."})
+var _kart_t := -1e9
+func _cihaz_karti():   # diagnostics/devices/<kimlik>: yönetici panelindeki cihaz bilgisi (5 dk'da bir)
+	if ana.veri.durum != "hazir" or ana.veri.profil == "" or Time.get_ticks_msec() - _kart_t < 300000.0: return
+	_kart_t = Time.get_ticks_msec(); var p := pil(); var m := OS.get_memory_info(); var e := DisplayServer.screen_get_size(); var md := OS.get_model_name()
+	ana.veri._yaz("diagnostics/devices/" + ana.hizmet.cihaz_id(), {"marka": md.get_slice(" ", 0), "model": md, "platform": OS.get_name(), "platformSurum": OS.get_version(), "tarayici": "Godot " + Engine.get_version_info().string, "giris": "Uygulama (Godot)", "ram": roundi(float(m.get("physical", 0)) / 1073741824.0), "cekirdek": OS.get_processor_count(),
+		"gpu": RenderingServer.get_video_adapter_name(), "ekran": "%dx%d" % [e.x, e.y], "ag": "bağlı" if _ag_var() else "çevrimdışı", "pil": ("%d%%%s" % [p[0], " şarjda" if p[1] else ""]) if p[0] >= 0 else null, "sonGorulme": int(ana.veri.simdi_ms())}, HTTPClient.METHOD_PATCH)
 func _ag_var() -> bool:
 	for a in IP.get_local_addresses(): if not (a.begins_with("127.") or a.begins_with("0:0:0:0:0:0:0:1") or a == "::1" or a.to_lower().begins_with("fe80")): return true
 	return false
@@ -5861,8 +5936,7 @@ func basla():
 	await get_tree().create_timer(2.0).timeout
 	await gunluk_odul(); gorev_bildir(); yarim_maclar()
 	if ana.menu: ana.menu.ek.gb_yanit()
-	var v = await veri._oku("sahaSurumNotlari")
-	surumler = v if v is Array else (v.get("versions", []) if v is Dictionary else []); surumler = surumler.filter(func(x): return x is Dictionary and x.get("v") != null)
+	await _surum_notlari()
 	var h = await veri._oku("referees")
 	if h is Dictionary: hakemler = h.values().filter(func(r): return r is Dictionary and String(r.get("role", "")) == "main" and String(r.get("name", "")) != "").map(func(r): return String(r.name).strip_edges())
 
@@ -5897,15 +5971,27 @@ func _process(dt: float):
 	if not _basladi: return
 	_aktif_t -= dt; _duyuru_t -= dt
 	if _aktif_t <= 0.0: _aktif_t = 20.0 if ana.menu_katman != null and ana.menu_katman.visible else 60.0; _aktif_yaz(true)
+	_tazele_t -= dt
+	if _tazele_t <= 0.0 and not ana.oyun_acik and ana.menu != null: _tazele_t = 90.0; _tazele()
 	if _duyuru_t <= 0.0 and not ana.oyun_acik: _duyuru_t = 45.0; _duyuru_oku()
 
+var _tazele_t := 90.0
+func _tazele():   # kökte canlı dinlenen seyrek değişen veriler: aktif lig ve takımlar, geri bildirim yanıtı, sürüm notları
+	if veri.durum != "hazir": return
+	if await veri.lig_tazele() and ana.menu and not ana.oyun_acik: ana.menu.tazele()
+	if ana.menu: ana.menu.ek.gb_yanit(true)
+	_surum_notlari()
+func _surum_notlari():
+	var v = await veri._oku("sahaSurumNotlari"); if v == null: return
+	surumler = v if v is Array else (v.get("versions", []) if v is Dictionary else []); surumler = surumler.filter(func(x): return x is Dictionary and x.get("v") != null)
+
 func _notification(w):
-	if w == NOTIFICATION_APPLICATION_PAUSED and _basladi: _aktif_yaz(false)
+	if w == NOTIFICATION_APPLICATION_PAUSED and _basladi: _aktif_yaz(false); veri._yaz("sahaCevrimici/" + veri.profil, null, HTTPClient.METHOD_DELETE)
 	elif w == NOTIFICATION_APPLICATION_RESUMED and _basladi: _aktif_yaz(true)
 
 func _aktif_yaz(on: bool):
 	var ts := {".sv": "timestamp"}; var tk = veri.kayit.get("takimId", null)
-	veri._yaz("sahaAktif/" + veri.profil, {"online": on, "ad": String(veri.kayit.get("ad", "")), "takimId": tk, "macta": ana.oyun_acik, "lastSeen": ts} if on else {"online": false, "lastSeen": ts}, HTTPClient.METHOD_PATCH)
+	veri._yaz("sahaAktif/" + veri.profil, {"online": on, "ad": String(veri.kayit.get("ad", "")), "avatar": veri.profil_kaydi.get("avatar"), "takimId": tk, "macta": ana.oyun_acik, "lastSeen": ts} if on else {"online": false, "lastSeen": ts}, HTTPClient.METHOD_PATCH)
 	if on: veri._yaz("sahaCevrimici/" + veri.profil, {"ad": String(veri.kayit.get("ad", "Oyuncu")), "ts": ts, "takim": tk})
 
 # ── GÜNLÜK GİRİŞ ÖDÜLÜ (sahaGunlukOdulKontrol): seri + tutar sunucu gününe göre; tek atomik yazım + paraKanit ──
@@ -6072,7 +6158,8 @@ func _takim_sec(t: Dictionary, kapat: Callable):
 				var guc := 30 + randi() % 11; var c := snappedf(0.80 + guc / 99.0 * 0.45, 0.01); var id: String = veri.push_anahtar(); ids.append(id)
 				d["oyuncuHavuzu/" + id] = {"ad": String(sb.get("ad", "Oyuncu %d" % (i + 1))), "mevki": mv, "guc": guc, "hiz": c, "sut": c, "pas": c, "sahip": veri.profil, "baslangic": true, "alisFiyat": 0, "alisTs": int(srv_ms()), "satista": false, "fiyat": 0, "macSayisi": 0, "puanToplam": 0}
 			d[P + "kadro"] = {"ilk11": ids.slice(0, 11), "yedek": ids.slice(11, 18)}; d[P + "baslangicVerildi"] = int(srv_ms())
-		d[P + "ad"] = t.ad; d[P + "takimKod"] = ana.kisa_kod(t.ad); d[P + "durum"] = "bekliyor"; d[P + "renk"] = t.ic.to_html(false).hex_to_int()
+		d[P + "ad"] = t.ad; d[P + "takimKod"] = ana.kisa_kod(t.ad); d[P + "durum"] = "bekliyor"; if k.get("amblem") == null: d[P + "amblem"] = ""
+		d[P + "renk"] = t.ic.to_html(false).hex_to_int()
 		if k.get("para") == null: d[P + "para"] = 0
 		if k.get("dizilis") == null: d[P + "dizilis"] = "4-4-2"
 		if k.get("kayitTs") == null: d[P + "kayitTs"] = int(srv_ms())
@@ -6181,10 +6268,15 @@ func logo_al(tid: String) -> Texture2D:   # takım logosu; siyah JPEG zemini ken
 
 # ── TEŞHİS (diagnostics/logs): saha.html SahaTeshis ile aynı biçim; aynı başlık 30 sn'de bir ──
 var _tson := {}
+var son_kayit := []
+func teshis_topla():
+	veri.teshis_eki = {"surum": preload("res://scripts/uyari.gd").YAPIM, "surumNo": String(ProjectSettings.get_setting("application/config/version", "?")), "motor": "godot", "durum": veri.kayit.get("durum"), "sekme": ana.menu.sekme if ana.menu else null, "mac": ana.oyun_acik,
+		"fb": veri.durum, "ag": ana.ag_rol, "kalite": ayarlar.al("kalite", "orta"), "fps": Engine.get_frames_per_second(), "gpu": RenderingServer.get_video_adapter_name(), "teshis": son_kayit.slice(-10)}
 func kayit(mod: String, tur: String, baslik: String, ayr := {}):
 	var now := Time.get_unix_time_from_system() * 1000.0; var an := mod + tur + baslik
 	if now - float(_tson.get(an, 0.0)) < 30000.0 or veri.durum != "hazir": return
-	_tson[an] = now; ayr["surum"] = String(ProjectSettings.get_setting("application/config/version", "?")); ayr["motor"] = "godot"
+	_tson[an] = now; son_kayit.append("%s %s · %s" % [Time.get_time_string_from_system(), mod, baslik.left(160)]); if son_kayit.size() > 15: son_kayit.pop_front()
+	ayr["surum"] = String(ProjectSettings.get_setting("application/config/version", "?")); ayr["motor"] = "godot"
 	var cid := cihaz_id()
 	veri._yaz("diagnostics/logs/" + veri.push_anahtar(), {"app": "saha", "appLabel": "SAHA", "mod": mod, "modLabel": mod, "kind": tur, "title": baslik.left(160), "detail": JSON.stringify(ayr).left(900), "user": String(veri.kayit.get("ad", veri.profil)),
 		"ts": int(now), "ua": "Godot %s · %s · %s" % [Engine.get_version_info().string, OS.get_name(), OS.get_model_name()], "dev": cid, "rid": "%s_%d" % [cid, int(now)]})
@@ -6210,6 +6302,38 @@ func mac_gecersiz(id: String):   # macGecersizSay
 	var y := "sahaVeri/leagues/%s/matches/%s" % [veri.lig_id, id]; veri._yaz(y + "/sahaTerkTs", int(veri.simdi_ms()))
 	await veri._yaz(y, {"isLive": false, "played": false, "sahaMode": false, "homeGoals": 0, "awayGoals": 0, "minute": 0, "events": null, "sahaStats": null}, HTTPClient.METHOD_PATCH)
 	veri._yaz(y + "/tabela", null, HTTPClient.METHOD_DELETE); veri._yaz("paylasilan/canliMaclar/" + id, null, HTTPClient.METHOD_DELETE)
+
+##### GODOT: scripts/sonuc_kart.gd
+# SONUÇ GÖRSELİ (saha.html macSonucGorsel): 1080×1080 paylaşım kartı — saha çizgileri, takım renkleri, tür/hafta, skor, penaltılar, golcüler, maçın oyuncusu
+extends Control
+const T = preload("res://scripts/tema.gd")
+const W := 1080.0
+var v := {}
+func _yz(m: String, x: float, y: float, b: int, r: Color, f: Font):   # ortalı yazı (y: dikey orta)
+	draw_string(f, Vector2(x - T.gen(f, m, b) / 2.0, y + b * 0.36), m, HORIZONTAL_ALIGNMENT_LEFT, -1, b, r)
+func _serit(renk: Color, sag: bool):
+	var a := Color(renk, 0.55); var z := Color(renk, 0.0); var x0 := W if sag else 0.0; var x1 := W - 420.0 if sag else 420.0
+	draw_polygon(PackedVector2Array([Vector2(x0, 0), Vector2(x1, 0), Vector2(x1, W), Vector2(x0, W)]), PackedColorArray([a, z, z, a]))
+func _draw():
+	draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(W, 0), Vector2(W, W), Vector2(0, W)]), PackedColorArray([Color("#0b1a12"), Color("#0b1a12"), Color("#06100b"), Color("#06100b")]))
+	var c := Color(1, 1, 1, 0.06); draw_rect(Rect2(60, 60, W - 120, W - 120), c, false, 6); draw_line(Vector2(60, W / 2), Vector2(W - 60, W / 2), c, 6); draw_arc(Vector2(W / 2, W / 2), 150, 0, TAU, 96, c, 6, true)
+	_serit(Color(String(v.evRenk)), false); _serit(Color(String(v.depRenk)), true)
+	_yz(String({"lig": "LİG MAÇI", "arkadas": "ARKADAŞ MAÇI", "ai": "YAPAY ZEKÂ MAÇI"}.get(v.tur, "MAÇ")) + ((" · %d. HAFTA" % int(v.hafta)) if v.tur == "lig" and v.get("hafta") else "") + " · MAÇ SONU", W / 2, 140, 34, Color(1, 1, 1, 0.7), T.Y7)
+	for x in [[v.ev, W / 4 + 10], [v.dep, W * 0.75 - 10]]:
+		var b := 58
+		while T.gen(T.Y8, String(x[0]), b) > 420.0 and b > 26: b -= 2
+		_yz(String(x[0]), x[1], 300, b, Color.WHITE, T.Y8)
+	_yz("%d - %d" % [v.evSkor, v.depSkor], W / 2, 500, 250, Color.WHITE, T.Y9)
+	if v.has("pen"): _yz("Penaltılar %d - %d" % [v.pen[0], v.pen[1]], W / 2, 640, 40, Color("#f2c230"), T.Y8)
+	for x in [[v.evGol, W / 4 + 10], [v.depGol, W * 0.75 - 10]]:
+		for i in mini(x[0].size(), 6): _yz(String(x[0][i]), x[1], 720 + i * 46, 34, Color(1, 1, 1, 0.88), T.Y6)
+	if v.has("mvp"): _yz("Maçın oyuncusu: %s (%.1f)" % [v.mvp.ad, float(v.mvp.p)], W / 2, 970, 38, Color("#f2c230"), T.Y8)
+	var d := Time.get_datetime_dict_from_system(); _yz("SAHA · %02d.%02d.%04d%s" % [d.day, d.month, d.year, (" · " + String(v.sahip)) if String(v.sahip) != "" else ""], W / 2, 1030, 26, Color(1, 1, 1, 0.45), T.Y6)
+static func uret(ust: Node, veri_: Dictionary) -> Image:
+	var vp := SubViewport.new(); vp.size = Vector2i(1080, 1080); vp.disable_3d = true; vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS; ust.add_child(vp)
+	var k = load("res://scripts/sonuc_kart.gd").new(); k.v = veri_; k.size = Vector2(W, W); vp.add_child(k)
+	await ust.get_tree().process_frame; await RenderingServer.frame_post_draw; await RenderingServer.frame_post_draw
+	var im := vp.get_texture().get_image(); vp.queue_free(); return im
 
 ##### GODOT: main.gd (bölüm)
 func _mac_bitti():
@@ -6263,27 +6387,40 @@ func mac_mvp() -> Dictionary:
 func sonuc_paylasilir() -> bool: return ant_tur == "" and veri.profil != "" and veri.durum == "hazir" and get_meta("mac_tur", "") != "serbest"
 
 # Sonucu lig sohbetine kart olarak yazar (saha.html macSonucuPaylas)
-func sonuc_paylas() -> bool:
+func sonuc_verisi() -> Dictionary:   # saha.html _macPaylasVeri: ev sahibi solda; sohbet kartı ve sonuç görseli bunu kullanır
 	var ters: bool = lig_son != null and not lig_son.benTarafHome; var ev_k := -1 if ters else 1; var hx := func(c: Color): return "#" + c.to_html(false)
 	var gl := func(t: int): return olaylar.filter(func(e): var tr := "home" if t == 1 else "away"; return (e.type in ["goal", "pen_goal"] and e.team == tr) or (e.type == "og" and e.team != tr)).map(func(e): return "%s %d'%s" % [String(e.player).split(" ")[-1], e.min, " (k.k.)" if e.type == "og" else (" (p)" if e.type == "pen_goal" else "")]).slice(0, 12)
-	var mv := mac_mvp(); var ts := int(Time.get_unix_time_from_system() * 1000.0); var ad := {1: ev_tam, -1: dep_tam}; var sk := {1: skor[0], -1: skor[1]}
-	var ben := String(veri.kayit.get("ad", ""))
-	var v := {"tur": "lig" if lig_son != null else ("arkadas" if ag_rol != "" else "ai"), "ev": ad[ev_k], "dep": ad[-ev_k], "evSkor": sk[ev_k], "depSkor": sk[-ev_k], "evGol": gl.call(ev_k), "depGol": gl.call(-ev_k), "sahip": ben, "ts": ts,
-		"evRenk": hx.call(_boya_renk[ev_k][0]), "depRenk": hx.call(_boya_renk[-ev_k][0])}
-	if not mv.is_empty(): v["mvp"] = {"ad": mv.ad, "p": mv.p}
-	if PEN.has("sonuc"): v["pen"] = PEN.sonuc if not ters else [PEN.sonuc[1], PEN.sonuc[0]]
-	if lig_son == null: v["evSahip"] = ben; v["evTakimId"] = String(get_meta("ev_tid", ""))
-	else: v["matchId"] = lig_son.matchId
-	var id := ("c%d" if lig_son != null else "gc%d") % ts + str(randi() % 10000)
-	var c := {"user": ben, "text": "SAHA · %s %d - %d %s" % [v.ev, v.evSkor, v.depSkor, v.dep], "ts": ts, "isDev": false, "source": "fixture" if lig_son != null else "general", "sahaMac": v}
-	if lig_son != null: c["matchId"] = lig_son.matchId
-	return await veri._yaz(("leagues/%s/matches/%s/comments/%s" % [lig_son.ligId, lig_son.matchId, id]) if lig_son != null else "leagues/%s/generalChat/%s" % [veri.lig_id, id], c)
+	var mvo := mac_mvp(); var ad := {1: ev_tam, -1: dep_tam}; var sk := {1: skor[0], -1: skor[1]}
+	var v := {"tur": "lig" if lig_son != null else ("arkadas" if ag_rol != "" else "ai"), "ev": ad[ev_k], "dep": ad[-ev_k], "evSkor": sk[ev_k], "depSkor": sk[-ev_k], "evGol": gl.call(ev_k), "depGol": gl.call(-ev_k), "sahip": String(veri.kayit.get("ad", "")),
+		"ts": int(Time.get_unix_time_from_system() * 1000.0), "evRenk": hx.call(_boya_renk[ev_k][0]), "depRenk": hx.call(_boya_renk[-ev_k][0])}
+	if not mvo.is_empty(): v["mvp"] = {"ad": mvo.ad, "p": mvo.p}
+	if PEN.has("sonuc") and PEN.sonuc is Array: v["pen"] = PEN.sonuc if not ters else [PEN.sonuc[1], PEN.sonuc[0]]
+	if lig_son != null:
+		v["matchId"] = lig_son.matchId; var m = veri.fikstur.get(lig_son.matchId)
+		if m is Dictionary and int(m.get("week", 0)) > 0: v["hafta"] = int(m.week)
+	return v
+func _takim_yonetici(tid: String) -> String:   # takımın sahibinin adı
+	if tid == "": return ""
+	if String(veri.kayit.get("takimId", "")) == tid: return String(veri.kayit.get("ad", ""))
+	var u := String(veri.takim_sahipleri.get(tid, "")); if u == "": return ""
+	var a = await veri._oku("kullanicilar/%s/ad" % u); return String(a) if a is String else ""
+func sonuc_paylas() -> bool:
+	var v := sonuc_verisi(); var lig: Dictionary = lig_son if lig_son != null else {}; var ts: int = v.ts; var oda: Dictionary = ag_oda if v.tur == "arkadas" and ag_oda is Dictionary else {}
+	var et := String(lig.get("homeId", "")); var dt := String(lig.get("awayId", ""))
+	if lig.is_empty(): et = String(oda.get("sahipTakim", "")) if not oda.is_empty() else String(veri.kayit.get("takimId", "")); dt = String(oda.get("konukTakim", "")) if not oda.is_empty() else ""
+	var ea: String = await _takim_yonetici(et); var da: String = await _takim_yonetici(dt)
+	if not oda.is_empty(): ea = ea if ea != "" else String(oda.get("sahipAd", "")); da = da if da != "" else String(oda.get("konukAd", ""))
+	for x in [["evSahip", ea], ["depSahip", da], ["evTakimId", et], ["depTakimId", dt]]: if x[1] != "" and x[1] != "<null>": v[x[0]] = x[1]
+	var id := ("c%d" if not lig.is_empty() else "gc%d") % ts + str(randi() % 10000)
+	var c := {"user": v.sahip, "text": "SAHA · %s %d - %d %s" % [v.ev, v.evSkor, v.depSkor, v.dep], "ts": ts, "isDev": false, "source": "fixture" if not lig.is_empty() else "general", "sahaMac": v}
+	if not lig.is_empty(): c["matchId"] = lig.matchId
+	# saha.html _yolCevir: maç yorumu sahaVeri/leagues altına, genel sohbet paylasilan/genelSohbet'e yazılır
+	return await veri._yaz(("sahaVeri/leagues/%s/matches/%s/comments/%s" % [lig.ligId, lig.matchId, id]) if not lig.is_empty() else "paylasilan/genelSohbet/" + id, c)
 
-# Ekrandaki sonucu PNG olarak Resimler klasörüne kaydeder; dönen: dosya adı ("" başarısız)
+# 1080×1080 sonuç kartını (scripts/sonuc_kart.gd) Resimler klasörüne kaydeder; dönen: dosya adı ("" başarısız)
 func sonuc_gorsel() -> String:
-	await RenderingServer.frame_post_draw
-	var im := get_viewport().get_texture().get_image(); if im == null: return ""
-	var ad := "SAHA_%s_%d-%d_%s.png" % [kisa_kod(ev_tam), skor[0], skor[1], kisa_kod(dep_tam)]
+	var v := sonuc_verisi(); var im: Image = await preload("res://scripts/sonuc_kart.gd").uret(self, v); if im == null: return ""
+	var ad := "saha-%s-%d-%d-%s.png" % [kisa_kod(String(v.ev)), v.evSkor, v.depSkor, kisa_kod(String(v.dep))]
 	for d in [OS.get_system_dir(OS.SYSTEM_DIR_PICTURES), OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS), OS.get_user_data_dir()]:
 		if d != "" and im.save_png(d.path_join(ad)) == OK: return ad
 	return ""
@@ -6537,6 +6674,7 @@ func _duran_baslat(tur: String, takim: int, nokta: Vector3, dolayli := false):
 	if _serbest() and tur != "kale": takim = 1
 	durum = "duran"; durum_sure = 1.8 if tur == "serbest" else 2.2
 	duran_tur = tur
+	if tur in ["kale", "serbest", "penalti"]: canli_olay({"kale": "goalkick", "serbest": "freekick", "penalti": "penalty"}[tur], takim)
 	_ofs_temizle(); _dolayli = null; _penalti_vurucu = null
 	var tk = ev if takim == 1 else dep
 	var en = null; var ed := 1e9
@@ -6669,7 +6807,7 @@ func _degisim_uygula():
 		durma[devre] += 30.0
 		_olay("sub", p, {"player2": cikan})
 		hud_tabela(); var di := 0 if p.takim == 1 else 1
-		for x in [["cik", cikan], ["gir", String(p.ad)]]: hud.deg_bant.append({"faz": x[0], "ad": x[1], "kod": hud.kod[di], "renk": hud.renk[di], "yazi": hud.yazi[di], "sira": ""})
+		for x in [["cik", cikan], ["gir", String(p.ad)]]: hud.deg_bant.append({"faz": x[0], "ad": x[1], "kod": hud.kod[di], "renk": hud.renk[di], "yazi": hud.yazi[di], "sira": ""}); ag_ol.yay("dg", {"i": di, "faz": x[0], "ad": x[1]})
 		ses.olay("degisiklik", p.takim == 1); _s("degisiklik", p); ses.anons_olay("sub", String(p.ad), {"cikan": cikan})
 	if not deg_kuyruk.is_empty(): ozel_uygula()
 	deg_kuyruk = []
@@ -7543,6 +7681,55 @@ var moral_taban := {1: 0.0, -1: 0.0}
 var _nit_t := 0.0
 
 ##### GODOT: main.gd (bölüm)
+func sonuc_verisi() -> Dictionary:   # saha.html _macPaylasVeri: ev sahibi solda; sohbet kartı ve sonuç görseli bunu kullanır
+	var ters: bool = lig_son != null and not lig_son.benTarafHome; var ev_k := -1 if ters else 1; var hx := func(c: Color): return "#" + c.to_html(false)
+	var gl := func(t: int): return olaylar.filter(func(e): var tr := "home" if t == 1 else "away"; return (e.type in ["goal", "pen_goal"] and e.team == tr) or (e.type == "og" and e.team != tr)).map(func(e): return "%s %d'%s" % [String(e.player).split(" ")[-1], e.min, " (k.k.)" if e.type == "og" else (" (p)" if e.type == "pen_goal" else "")]).slice(0, 12)
+	var mvo := mac_mvp(); var ad := {1: ev_tam, -1: dep_tam}; var sk := {1: skor[0], -1: skor[1]}
+	var v := {"tur": "lig" if lig_son != null else ("arkadas" if ag_rol != "" else "ai"), "ev": ad[ev_k], "dep": ad[-ev_k], "evSkor": sk[ev_k], "depSkor": sk[-ev_k], "evGol": gl.call(ev_k), "depGol": gl.call(-ev_k), "sahip": String(veri.kayit.get("ad", "")),
+		"ts": int(Time.get_unix_time_from_system() * 1000.0), "evRenk": hx.call(_boya_renk[ev_k][0]), "depRenk": hx.call(_boya_renk[-ev_k][0])}
+	if not mvo.is_empty(): v["mvp"] = {"ad": mvo.ad, "p": mvo.p}
+	if PEN.has("sonuc") and PEN.sonuc is Array: v["pen"] = PEN.sonuc if not ters else [PEN.sonuc[1], PEN.sonuc[0]]
+	if lig_son != null:
+		v["matchId"] = lig_son.matchId; var m = veri.fikstur.get(lig_son.matchId)
+		if m is Dictionary and int(m.get("week", 0)) > 0: v["hafta"] = int(m.week)
+	return v
+func _takim_yonetici(tid: String) -> String:   # takımın sahibinin adı
+	if tid == "": return ""
+	if String(veri.kayit.get("takimId", "")) == tid: return String(veri.kayit.get("ad", ""))
+	var u := String(veri.takim_sahipleri.get(tid, "")); if u == "": return ""
+	var a = await veri._oku("kullanicilar/%s/ad" % u); return String(a) if a is String else ""
+func sonuc_paylas() -> bool:
+	var v := sonuc_verisi(); var lig: Dictionary = lig_son if lig_son != null else {}; var ts: int = v.ts; var oda: Dictionary = ag_oda if v.tur == "arkadas" and ag_oda is Dictionary else {}
+	var et := String(lig.get("homeId", "")); var dt := String(lig.get("awayId", ""))
+	if lig.is_empty(): et = String(oda.get("sahipTakim", "")) if not oda.is_empty() else String(veri.kayit.get("takimId", "")); dt = String(oda.get("konukTakim", "")) if not oda.is_empty() else ""
+	var ea: String = await _takim_yonetici(et); var da: String = await _takim_yonetici(dt)
+	if not oda.is_empty(): ea = ea if ea != "" else String(oda.get("sahipAd", "")); da = da if da != "" else String(oda.get("konukAd", ""))
+	for x in [["evSahip", ea], ["depSahip", da], ["evTakimId", et], ["depTakimId", dt]]: if x[1] != "" and x[1] != "<null>": v[x[0]] = x[1]
+	var id := ("c%d" if not lig.is_empty() else "gc%d") % ts + str(randi() % 10000)
+	var c := {"user": v.sahip, "text": "SAHA · %s %d - %d %s" % [v.ev, v.evSkor, v.depSkor, v.dep], "ts": ts, "isDev": false, "source": "fixture" if not lig.is_empty() else "general", "sahaMac": v}
+	if not lig.is_empty(): c["matchId"] = lig.matchId
+	# saha.html _yolCevir: maç yorumu sahaVeri/leagues altına, genel sohbet paylasilan/genelSohbet'e yazılır
+	return await veri._yaz(("sahaVeri/leagues/%s/matches/%s/comments/%s" % [lig.ligId, lig.matchId, id]) if not lig.is_empty() else "paylasilan/genelSohbet/" + id, c)
+
+# 1080×1080 sonuç kartını (scripts/sonuc_kart.gd) Resimler klasörüne kaydeder; dönen: dosya adı ("" başarısız)
+func sonuc_gorsel() -> String:
+	var v := sonuc_verisi(); var im: Image = await preload("res://scripts/sonuc_kart.gd").uret(self, v); if im == null: return ""
+	var ad := "saha-%s-%d-%d-%s.png" % [kisa_kod(String(v.ev)), v.evSkor, v.depSkor, kisa_kod(String(v.dep))]
+	for d in [OS.get_system_dir(OS.SYSTEM_DIR_PICTURES), OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS), OS.get_user_data_dir()]:
+		if d != "" and im.save_png(d.path_join(ad)) == OK: return ad
+	return ""
+
+
+##### GODOT: main.gd (bölüm)
+func _kontrol_duzen_bitti(kaydet: bool, v: Dictionary):
+	if kaydet: ayarlar.yaz("dokDuzen", v)
+	else: for k in _duzen_once: ayarlar.yaz(k, _duzen_once[k])   # Vazgeç: parlaklık ve boyut da eski hâline döner
+	hud.visible = oyun_acik
+	if menu_katman: menu_katman.visible = true
+	if menu and kaydet: menu._ac("ayarlar")
+
+
+##### GODOT: main.gd (bölüm)
 # TÖRENLER ve MAÇ ÖNCESİ (adım 13b-2): çevrimdışı maçlarda; test akışında (--oto, --hemen-mac) kapalı, --toren ile açılır
 var toren = null
 var hizmet
@@ -7575,23 +7762,37 @@ func mac_mvp() -> Dictionary:
 func sonuc_paylasilir() -> bool: return ant_tur == "" and veri.profil != "" and veri.durum == "hazir" and get_meta("mac_tur", "") != "serbest"
 
 # Sonucu lig sohbetine kart olarak yazar (saha.html macSonucuPaylas)
-func sonuc_paylas() -> bool:
+func sonuc_verisi() -> Dictionary:   # saha.html _macPaylasVeri: ev sahibi solda; sohbet kartı ve sonuç görseli bunu kullanır
 	var ters: bool = lig_son != null and not lig_son.benTarafHome; var ev_k := -1 if ters else 1; var hx := func(c: Color): return "#" + c.to_html(false)
 	var gl := func(t: int): return olaylar.filter(func(e): var tr := "home" if t == 1 else "away"; return (e.type in ["goal", "pen_goal"] and e.team == tr) or (e.type == "og" and e.team != tr)).map(func(e): return "%s %d'%s" % [String(e.player).split(" ")[-1], e.min, " (k.k.)" if e.type == "og" else (" (p)" if e.type == "pen_goal" else "")]).slice(0, 12)
-	var mv := mac_mvp(); var ts := int(Time.get_unix_time_from_system() * 1000.0); var ad := {1: ev_tam, -1: dep_tam}; var sk := {1: skor[0], -1: skor[1]}
-	var ben := String(veri.kayit.get("ad", ""))
-	var v := {"tur": "lig" if lig_son != null else ("arkadas" if ag_rol != "" else "ai"), "ev": ad[ev_k], "dep": ad[-ev_k], "evSkor": sk[ev_k], "depSkor": sk[-ev_k], "evGol": gl.call(ev_k), "depGol": gl.call(-ev_k), "sahip": ben, "ts": ts,
-		"evRenk": hx.call(_boya_renk[ev_k][0]), "depRenk": hx.call(_boya_renk[-ev_k][0])}
-	if not mv.is_empty(): v["mvp"] = {"ad": mv.ad, "p": mv.p}
-	if PEN.has("sonuc"): v["pen"] = PEN.sonuc if not ters else [PEN.sonuc[1], PEN.sonuc[0]]
-	if lig_son == null: v["evSahip"] = ben; v["evTakimId"] = String(get_meta("ev_tid", ""))
-	else: v["matchId"] = lig_son.matchId
-	var id := ("c%d" if lig_son != null else "gc%d") % ts + str(randi() % 10000)
-	var c := {"user": ben, "text": "SAHA · %s %d - %d %s" % [v.ev, v.evSkor, v.depSkor, v.dep], "ts": ts, "isDev": false, "source": "fixture" if lig_son != null else "general", "sahaMac": v}
-	if lig_son != null: c["matchId"] = lig_son.matchId
-	return await veri._yaz(("leagues/%s/matches/%s/comments/%s" % [lig_son.ligId, lig_son.matchId, id]) if lig_son != null else "leagues/%s/generalChat/%s" % [veri.lig_id, id], c)
+	var mvo := mac_mvp(); var ad := {1: ev_tam, -1: dep_tam}; var sk := {1: skor[0], -1: skor[1]}
+	var v := {"tur": "lig" if lig_son != null else ("arkadas" if ag_rol != "" else "ai"), "ev": ad[ev_k], "dep": ad[-ev_k], "evSkor": sk[ev_k], "depSkor": sk[-ev_k], "evGol": gl.call(ev_k), "depGol": gl.call(-ev_k), "sahip": String(veri.kayit.get("ad", "")),
+		"ts": int(Time.get_unix_time_from_system() * 1000.0), "evRenk": hx.call(_boya_renk[ev_k][0]), "depRenk": hx.call(_boya_renk[-ev_k][0])}
+	if not mvo.is_empty(): v["mvp"] = {"ad": mvo.ad, "p": mvo.p}
+	if PEN.has("sonuc") and PEN.sonuc is Array: v["pen"] = PEN.sonuc if not ters else [PEN.sonuc[1], PEN.sonuc[0]]
+	if lig_son != null:
+		v["matchId"] = lig_son.matchId; var m = veri.fikstur.get(lig_son.matchId)
+		if m is Dictionary and int(m.get("week", 0)) > 0: v["hafta"] = int(m.week)
+	return v
+func _takim_yonetici(tid: String) -> String:   # takımın sahibinin adı
+	if tid == "": return ""
+	if String(veri.kayit.get("takimId", "")) == tid: return String(veri.kayit.get("ad", ""))
+	var u := String(veri.takim_sahipleri.get(tid, "")); if u == "": return ""
+	var a = await veri._oku("kullanicilar/%s/ad" % u); return String(a) if a is String else ""
+func sonuc_paylas() -> bool:
+	var v := sonuc_verisi(); var lig: Dictionary = lig_son if lig_son != null else {}; var ts: int = v.ts; var oda: Dictionary = ag_oda if v.tur == "arkadas" and ag_oda is Dictionary else {}
+	var et := String(lig.get("homeId", "")); var dt := String(lig.get("awayId", ""))
+	if lig.is_empty(): et = String(oda.get("sahipTakim", "")) if not oda.is_empty() else String(veri.kayit.get("takimId", "")); dt = String(oda.get("konukTakim", "")) if not oda.is_empty() else ""
+	var ea: String = await _takim_yonetici(et); var da: String = await _takim_yonetici(dt)
+	if not oda.is_empty(): ea = ea if ea != "" else String(oda.get("sahipAd", "")); da = da if da != "" else String(oda.get("konukAd", ""))
+	for x in [["evSahip", ea], ["depSahip", da], ["evTakimId", et], ["depTakimId", dt]]: if x[1] != "" and x[1] != "<null>": v[x[0]] = x[1]
+	var id := ("c%d" if not lig.is_empty() else "gc%d") % ts + str(randi() % 10000)
+	var c := {"user": v.sahip, "text": "SAHA · %s %d - %d %s" % [v.ev, v.evSkor, v.depSkor, v.dep], "ts": ts, "isDev": false, "source": "fixture" if not lig.is_empty() else "general", "sahaMac": v}
+	if not lig.is_empty(): c["matchId"] = lig.matchId
+	# saha.html _yolCevir: maç yorumu sahaVeri/leagues altına, genel sohbet paylasilan/genelSohbet'e yazılır
+	return await veri._yaz(("sahaVeri/leagues/%s/matches/%s/comments/%s" % [lig.ligId, lig.matchId, id]) if not lig.is_empty() else "paylasilan/genelSohbet/" + id, c)
 
-# Ekrandaki sonucu PNG olarak Resimler klasörüne kaydeder; dönen: dosya adı ("" başarısız)
+# 1080×1080 sonuç kartını (scripts/sonuc_kart.gd) Resimler klasörüne kaydeder; dönen: dosya adı ("" başarısız)
 
 ##### GODOT: main.gd (bölüm)
 # ═════════ LİG MAÇI (saha.html LİG LOBİSİ / sahaCanliYaz / sahaFiksturSonucuKaydet) ═════════
@@ -7626,7 +7827,7 @@ func lig_lobi_gir(mid: String) -> String:
 	var bayat: bool = cur is Dictionary and String(cur.get("durum", "")) != "basladi" and simdi - float(cur.get("lobiTs", cur.get("ts", 0))) > 20000.0
 	if not (cur is Dictionary) or bayat or not (cur.get("lig") is Dictionary) or String(cur.lig.get("matchId", "")) != mid:
 		var tid: String = String(m.homeId if taraf == "home" else m.awayId)
-		var v := {"sahip": veri.profil, "sahipAd": ad, "sahipTakim": tid, "sahipTaraf": taraf, "sahipPuan": CIHAZ_PUAN, "sureDk": veri.mod_suresi("lig"),
+		var v := {"sahip": veri.profil, "sahipAd": ad, "sahipTakim": tid, "sahipTaraf": taraf, "sahipPuan": CIHAZ_PUAN, "sahipKadro": _oda_kadro() if tid == String(veri.kayit.get("takimId", "")) else null, "sureDk": veri.mod_suresi("lig"),
 			"hava": String(ayarlar.al("hava", "gece")), "durum": "bekliyor", "ts": simdi, "lobiTs": simdi, "lig": lig}
 		if not await veri._yaz("sahaOdalar/" + kod, v): return "Maç odasına girilemedi"
 		oda_kod = kod; oda_sahibim = true
@@ -7640,7 +7841,7 @@ func lig_lobi_gir(mid: String) -> String:
 		var tid2: String = String(m.homeId if t2 == "home" else m.awayId)
 		var sh2: String = veri.takim_sahibi(tid2)
 		if sh2 != "" and sh2 != veri.profil: return "Bu maçta alabileceğin boş taraf yok"
-		if not await veri._yaz("sahaOdalar/" + kod, {"konuk": veri.profil, "konukAd": ad, "konukTakim": tid2, "konukTaraf": t2, "konukPuan": CIHAZ_PUAN}, HTTPClient.METHOD_PATCH):
+		if not await veri._yaz("sahaOdalar/" + kod, {"konuk": veri.profil, "konukAd": ad, "konukTakim": tid2, "konukTaraf": t2, "konukPuan": CIHAZ_PUAN, "konukKadro": _oda_kadro() if tid2 == String(veri.kayit.get("takimId", "")) else null}, HTTPClient.METHOD_PATCH):
 			return "Maç odasına girilemedi"
 		oda_kod = kod; oda_sahibim = false
 	set_meta("lig_lobi", mid)
@@ -7725,7 +7926,7 @@ var _kayit_yapildi := false
 
 func _mac_sonu_kayit():
 	_aktif_oda_sil()
-	if _kayit_yapildi or demo or ant_tur != "" or String(get_meta("kur_ant", "")) != "": return
+	if _kayit_yapildi or demo or ant_tur != "" or String(get_meta("mac_tur", "")) == "serbest" or String(get_meta("kur_ant", "")) != "": return
 	_kayit_yapildi = true
 	var ag := ag_rol != ""
 	var benim_ev: bool = oda_sahibim if ag else true          # ev = oda sahibinin takımı (yerelde her zaman ben)
@@ -7797,18 +7998,34 @@ func _lig_canli_ek(g: Dictionary, simdi: float):
 		g["momentum/" + str(dk)] = snappedf(_canli_mom[str(dk)], 0.1)
 	if simdi - float(_canli_onb.get("shY", 0)) > 2000.0: _canli_onb.shY = simdi; g["sahiplik"] = _canli_sh.duplicate(true)
 	var hx := func(c: Color) -> String: return "#" + c.to_html(false)
-	var rA: Array = _boya_renk[1]; var rB: Array = _boya_renk[-1]
+	var sy := func(c: Color) -> int: return c.to_rgba32() >> 8   # izleyici forma rengini SAYI bekler (MATS.setHex)
+	var rA: Array = _boya_renk[1]; var rB: Array = _boya_renk[-1]; var kE := sy.call(kaleci_rengi(1 if bh else -1)) as int; var kD := sy.call(kaleci_rengi(-1 if bh else 1)) as int
 	var evR: Array = rA if bh else rB; var depR: Array = rB if bh else rA
 	if simdi - float(_canli_onb.get("sabitT", 0)) > 15000.0:
 		_canli_onb.sabitT = simdi
-		g["homeJer"] = hx.call(evR[0]); g["awayJer"] = hx.call(depR[0])
+		g["homeJer"] = sy.call(evR[0]); g["awayJer"] = sy.call(depR[0])
 		g["sahaHavaAn"] = _hava_aktif() if _hava_ilk == "" or _hava_ilk == _hava_aktif() else _hava_ilk + ">" + _hava_aktif(); g["sahaMode"] = true
 		g["ekranOran"] = snappedf(get_viewport().get_visible_rect().size.x / maxf(1.0, get_viewport().get_visible_rect().size.y), 0.001)
 	var faz := "bitti" if durum == "bitti" else ("devre" if durum == "devre" else "oyun")
 	g["tabela"] = {"solKod": ev_ad, "sagKod": dep_ad, "solRenk": hx.call(rA[0]), "sagRenk": hx.call(rB[0]), "solSkor": skor[0], "sagSkor": skor[1],
 		"devre": "%d. YARI" % devre, "sure": _saat_metni(), "uz": ("+%d" % int(round(uzatma / HALF * 45.0))) if uzatma_verildi and uzatma > 0.0 else "",
 		"solTaraf": "home" if bh else "away", "insanTaraf": "home" if bh else "away", "saniye": snappedf(mac_saniye(), 0.1), "hiz": 2700.0 / maxf(1.0, HALF),
-		"akiyor": durum == "oyun", "ts": simdi, "faz": faz, "kit": {"h": [hx.call(evR[0]), hx.call(evR[1]), hx.call(evR[0])], "a": [hx.call(depR[0]), hx.call(depR[1]), hx.call(depR[0])]}}
+		"akiyor": durum == "oyun", "ts": simdi, "faz": faz, "kit": {"h": [sy.call(evR[0]), sy.call(evR[1]), kE], "a": [sy.call(depR[0]), sy.call(depR[1]), kD]}}
+	var TB: Dictionary = g["tabela"]
+	if not hud.gol_bant.is_empty():
+		var gb: Dictionary = hud.gol_bant; if _canli_onb.get("gbI", null) != [gb.ad, gb.dk, skor.duplicate()]: _canli_onb["gbI"] = [gb.ad, gb.dk, skor.duplicate()]; _canli_onb["gbT"] = simdi
+		TB["gb"] = {"ad": gb.ad, "kk": gb.kk, "kod": gb.kod, "renk": hx.call(gb.renk), "yazi": hx.call(gb.yazi), "dk": gb.dk, "ts": _canli_onb.get("gbT", simdi)}
+	if not hud.deg_bant.is_empty(): var db: Dictionary = hud.deg_bant[0]; TB["dg"] = {"faz": db.faz, "ad": db.ad, "kod": db.kod, "renk": hx.call(db.renk), "yazi": hx.call(db.yazi), "sira": db.sira}
+	if deg_hak[1] < _canli_onb.get("dh", [99, 99])[0] or deg_hak[-1] < _canli_onb.get("dh", [99, 99])[1]: _canli_onb["dg"] = _canli_onb.has("dh")
+	if not _canli_onb.has("dh"): _canli_onb["dh"] = [deg_hak[1], deg_hak[-1]]
+	if _canli_onb.get("dg", false):   # değişiklikten sonra sahadaki güncel adlar (kaleci önde)
+		var kd := func(L: Array): return (L.filter(func(o): return o.mevki == "K") + L.filter(func(o): return o.mevki != "K")).map(func(o): return {"ad": o.ad, "no": o.forma_no})
+		TB["kadro"] = {"home": kd.call(evT), "away": kd.call(depT)}
+	if not _canli_ol.is_empty() and simdi - float(_canli_ol.ts) < 12000.0: TB["ol"] = {"k": _canli_ol.k, "s": "home" if (_canli_ol.t == 1) == bh else "away", "p": _canli_ol.p, "p2": _canli_ol.p2, "ts": _canli_ol.ts}
+	if toren != null and toren.aktif:   # tünel, devre arası ve kapanış törenlerinin kamerası
+		var kb: Vector3 = -kamera.global_transform.basis.z; var kp: Vector3 = kamera.global_position; var yv := func(q: Vector3): return [snappedf(q.x, 0.1), snappedf(q.y, 0.1), snappedf(q.z, 0.1)]
+		TB["tk"] = {"c": yv.call(kp), "b": yv.call(kp + kb * 20.0), "f": roundi(kamera.fov), "ts": simdi}
+		TB["faz"] = {"giris": "tunel", "ikinci": "tunel", "devre": "devre", "son": "bitti"}.get(String(toren.tur), faz)
 	# paylaşılan canlı maç özeti (TV sekmesi): skor/dakika değişince ya da 5 sn'de bir
 	var hG: int = int(g.homeGoals); var aG: int = int(g.awayGoals)
 	var imza := "%s|%d|%d|%d" % [lig_fk.matchId, hG, aG, dk]
@@ -8392,4 +8609,4 @@ func _ant_korner_atici():
 	set_meta("korner_atici", l[(l.find(duran_oyuncu) + 1) % l.size()]); _ant_kur()
 
 ##### main.gd (yalnız işlev adları)
-_ready _dunya _saha _malzeme _kutu _stadyum _stat_uygula _kaleler _forma _yerinde_animasyon _takimlar _baslama_vurusu _gol_oldu _gol_iptal_faul _gol_iptal_ofs _serbest hud_tabela _gol_say _out_oldu _ek_test _kol_test _process _3b_guncelle _kaydirma_gecir _kaydir_test _dokunus _surukle _physics_process hy _duran_bekliyor _kullanici _oyuncu_degistir _orta_uygun _verkac_dene _verkac_adim _pas _sut _kapali _top_kontrol _ceza_sahasinda _yapay_zeka _varis _bolge _talimat _son_savunmaci _topla_karar _en_yakin_rakip _kaleci _duran_ai _kamera _duran_kamera _senaryo _tr_buyuk _kisa _veri_hazir _klip_test _medya_test ozel_uygula _ozel_test _takimlari_kur _renk_farki _boya _isimler _giristen_sonra _menu_goster _mac_baslat _baslama_yer _mac_gir _cikis _ayar_uygula _perf_adim _perf_yaz _dizilis_uygula _ekonomi_dongu _bildir _bildir_goster _yon_ayarla sure_ayarla _mac_sifirla mac_saniye mac_dakika mac_ek_dakika _saat_metni _saat_adim _uzatma_ver _olay _devre_arasi _ikinci_yari _mac_bitti _toren_uygun mac_puani mac_mvp sonuc_paylasilir sonuc_paylas sonuc_gorsel mac_ici_kadro _toren dizilis_adi figur_yap _oncesi_ac _oncesi_bilgi mac_sonucu _ofs_temizle _ofs_hesapla _ofs_cal _dokunus_izle _dogso _faul _kart_ver _kirmizi _kayma_temas _sek _ai_kayma _duran_baslat _duran_atici _atici_yer _atici_geliyor _baraj_kur _duran_hedef degisim_iste _degisim_uygula _ekran _panel_kapat _duraklat _devam _devre_paneli _mac_sonu_paneli _mactan_cik _test_ekran _s _kart_ses _direk _ant_basla _ant_kur _ant_sonuc _ant_adim _kullanici_kaleci _kamera_dunya _penalti_vur _hedef_hiz _pen_dal _hrk_basla _hrk_temizle _hrk_halka _hrk_koni _hrk_gizle _hrk_goster _hrk_top_basina _hrk_kur _hrk_kapi_yeni _hrk_panel _hrk_en_iyi _hrk_en_iyi_yaz _hrk_rekor _hrk_sonuc _hrk_seri_sonuc _hrk_test _hrk_kale_cikis _orta_yukseklik _hrk_kafa_vur _hrk_ai _hrk_adim _hrk_pas_ver _hrk_oto dinamik_kat _gecmis _gecmis_yaz _pas_manuel _kamera_modu _nitelik_ata _hiz_katlari _nit_taban _kond_carpan _moral_sifirla _moral_gol _nit_guncelle _kondisyon_adim _sakatlik_ver _oyist _gelisim_mac_sonu _sutcu _takim_uyum_kat _yorgunluk_yaz _hud_kond _sakat_test _kaleci_elde _kullanici_kaleci_elde _elde_test _hakemleri_kur _resmi_hareket _hk_yumusat _ofs_cizgi_x _hakemler_adim _hakem_kart _hakem_gosterir _bayrak_kaldir _yan_hakem_tac _var_pen_yok _var_pen_var _var_sari klip _klip_ekle _kayit_adim _ofs_foto _var_ofs_incele _var_uygun _var_baslat _var_monitor_kur _var_adim var_yayin _var_karar_goster _var_bitir _var_tekrar_hazirla _cizgi _var_tekrar_adim _var_tekrar_bitir _var_kamera _var_kacan_kontrol _bos _kacan_pen _kacan_serbest _var_gol_test _var_faul_test gecis _tekrar_dugme _gol_tekrar_basla _gol_tekrar_bitir _tekrar_aci _gol_tekrar_adim _kayit_kare _pen_atis_gerekli _pen_atis_baslat _pen_atici_sec _pen_atis_kur _pen_atis_adim _pen_sonuc _pen_karar _pen_atis_bitir _pen_mac_bitir _hava_aktif _hava_fizik _top_fizik_uygula _hava_uygula _yagis_kur _talimat_test _kamera_degistir kontrol_duzen_ac _kontrol_duzen_bitti _baski_kosulu _kaleci_cik_kosulu _kaleci_cik _beceri _beceri_adim _mudahale _zaman _oto_kontrol _kontrol_test _ag_kur ag_mac_baslat _en_yakin _ag_girdi_al konuk_degisim benim_no kaleci_rengi sort_rengi _uzak_yeni _uzak_oyuncu _y2 _ag_diz _ag_host_adim _baglam_on _stad_adi _baglam_son _mvp_paket _ag_konuk_girdi _ag_girdi_yaz _ag_paket_al _ag_ara _konuk_adim _bag_basla _bag_durdur _bag_adim _hukmen_bitir _aktif_oda_yaz _aktif_oda_sil _kurtar_adim _geri_don_kontrol _geri_don_uygula ag_birak _oda_kod_uret oda_olustur oda_gir _oda_dinlemeye_basla _oda_isle rovans_iste rovans_durum _rovans_izle oda_baslat oda_cik _ag_test_yaz lig_taraf lig_lobi_gir _lobi_adim _lig_baglam _ev_olay _istat_ev_dep _lig_canli_adim _lig_sonuc_yaz _mac_sonu_kayit _lig_canli_ek _hava_deg_kur _hava_deg_adim _hava_gecis_baslat _hava_gecis_adim _konuk_hava _egt_olay _egt_girdi _egt_basla _egt_kilit _egt_adim_kur _egt_top_uzak _egt_sut_kur egt_sut_konum egt_sut_oyuncu _egt_halka_koy _egt_tuslar _egt_kart_ciz _egt_adim _egt_temizle _egt_bitir _hava_topu _top_blok _kafa_dene _kafa_vur _kafa_uzaklastir korner_var_sec _korner_kur _korner_vur _ucus_y _baraj_ustu _serbest_vur _baraj_kosul baraj_zipla baraj_kisi_sec _duran_panel _ant_korner_atici
+dizilis_yerleri _ready _dunya _saha _malzeme _kutu _stadyum _stat_uygula _kaleler _forma _yerinde_animasyon _takimlar _baslama_vurusu _gol_oldu _gol_iptal_faul _gol_iptal_ofs kisa_kod yazi_rengi _serbest hud_tabela _gol_say _out_oldu _ek_test _kol_test _process _3b_guncelle _kaydirma_gecir _kaydir_test _dokunus _surukle _physics_process hy _duran_bekliyor _kullanici _oyuncu_degistir _orta_uygun _verkac_dene _verkac_adim _pas _sut _kapali _top_kontrol _ceza_sahasinda _yapay_zeka _varis _bolge _talimat _son_savunmaci _topla_karar _en_yakin_rakip _kaleci _duran_ai _kamera _duran_kamera _senaryo _tr_buyuk _kisa _veri_hazir _klip_test _medya_test ozel_uygula _ozel_test _takimlari_kur _renk_farki _boya _isimler _giristen_sonra _menu_goster _mac_baslat _baslama_yer _mac_gir _cikis _ayar_uygula _perf_adim _perf_yaz _dizilis_uygula _ekonomi_dongu _bildir _bildir_goster bos_istat _yon_ayarla sure_ayarla _mac_sifirla mac_saniye mac_dakika mac_ek_dakika _saat_metni _saat_adim _uzatma_ver canli_olay _olay _devre_arasi _ikinci_yari _mac_bitti _toren_uygun mac_puani mac_mvp sonuc_paylasilir sonuc_verisi _takim_yonetici sonuc_paylas sonuc_gorsel mac_ici_kadro _toren dizilis_adi figur_yap _oncesi_ac _oncesi_bilgi mac_sonucu _ofs_temizle _ofs_hesapla _ofs_cal _dokunus_izle _dogso _faul _kart_ver _kirmizi _kayma_temas _sek _ai_kayma _duran_baslat _duran_atici _atici_yer _atici_geliyor _baraj_kur _duran_hedef degisim_iste _degisim_uygula _ekran _panel_kapat _duraklat _devam _devre_paneli _mac_sonu_paneli _mactan_cik _test_ekran _s _kart_ses _direk _ant_basla _ant_kur _ant_sonuc _ant_adim _kullanici_kaleci _kamera_dunya _penalti_vur _hedef_hiz _pen_dal _hrk_basla _hrk_temizle _hrk_halka _hrk_koni _hrk_gizle _hrk_goster _hrk_top_basina _hrk_kur _hrk_kapi_yeni _hrk_panel _hrk_en_iyi _hrk_en_iyi_yaz _hrk_rekor _hrk_sonuc _hrk_seri_sonuc _hrk_test _hrk_kale_cikis _orta_yukseklik _hrk_kafa_vur _hrk_ai _hrk_adim _hrk_pas_ver _hrk_oto dinamik_kat _gecmis _gecmis_yaz _pas_manuel _kamera_modu _nitelik_ata _hiz_katlari _nit_taban _kond_carpan _moral_sifirla _moral_gol _nit_guncelle _kondisyon_adim _sakatlik_ver _oyist _gelisim_mac_sonu _sutcu _takim_uyum_kat _yorgunluk_yaz _hud_kond _sakat_test _kaleci_elde _kullanici_kaleci_elde _elde_test _hakemleri_kur _resmi_hareket _hk_yumusat _ofs_cizgi_x _hakemler_adim _hakem_kart _hakem_gosterir _bayrak_kaldir _yan_hakem_tac _var_pen_yok _var_pen_var _var_sari klip _klip_ekle _kayit_adim _ofs_foto _var_ofs_incele _var_uygun _var_baslat _var_monitor_kur _var_adim var_yayin _var_karar_goster _var_bitir _var_tekrar_hazirla _cizgi _var_tekrar_adim _var_tekrar_bitir _var_kamera _var_kacan_kontrol _bos _kacan_pen _kacan_serbest _var_gol_test _var_faul_test gecis _tekrar_dugme _gol_tekrar_basla _gol_tekrar_bitir _tekrar_aci _gol_tekrar_adim _kayit_kare _pen_atis_gerekli _pen_atis_baslat _pen_atici_sec _pen_atis_kur _pen_atis_adim _pen_sonuc _pen_karar _pen_atis_bitir _pen_mac_bitir _hava_aktif _hava_fizik _top_fizik_uygula _hava_uygula _yagis_kur _talimat_test _kamera_degistir kontrol_duzen_ac _kontrol_duzen_bitti _baski_kosulu _kaleci_cik_kosulu _kaleci_cik _beceri _beceri_adim _mudahale _zaman _oto_kontrol _kontrol_test _ag_kur ag_mac_baslat _oda_kadro _oda_kadro_uygula _en_yakin _ag_girdi_al konuk_degisim benim_no kaleci_rengi sort_rengi _uzak_yeni _uzak_oyuncu _y2 _ag_diz _ag_host_adim _baglam_on _stad_adi _baglam_son _mvp_paket _ag_konuk_girdi _ag_girdi_yaz _ag_paket_al _ag_ara _konuk_adim _bag_basla _bag_durdur _bag_adim _hukmen_bitir _aktif_oda_yaz _aktif_oda_sil _kurtar_adim _geri_don_kontrol _geri_don_uygula ag_birak _oda_kod_uret oda_olustur oda_gir _oda_dinlemeye_basla _oda_isle rovans_iste rovans_durum _rovans_izle oda_baslat oda_cik _ag_test_yaz lig_taraf lig_lobi_gir _lobi_adim _lig_baglam _ev_olay _istat_ev_dep _lig_canli_adim _lig_sonuc_yaz _mac_sonu_kayit _lig_canli_ek _hava_deg_kur _hava_deg_adim _hava_gecis_baslat _hava_gecis_adim _konuk_hava _egt_olay _egt_girdi _egt_basla _egt_kilit _egt_adim_kur _egt_top_uzak _egt_sut_kur egt_sut_konum egt_sut_oyuncu _egt_halka_koy _egt_tuslar _egt_kart_ciz _egt_adim _egt_temizle _egt_bitir _hava_topu _top_blok _kafa_dene _kafa_vur _kafa_uzaklastir korner_var_sec _korner_kur _korner_vur _ucus_y _baraj_ustu _serbest_vur _baraj_kosul baraj_zipla baraj_kisi_sec _duran_panel _ant_korner_atici
