@@ -49,6 +49,38 @@ def sor(metin, notlar, hizli=False):
                 notlar.append(f"{ad}: {type(e).__name__}"); break
     return None, None
 
+ARAC = [{"functionDeclarations": [
+    {"name": "ara", "description": "Oyunun güncel kodunda kelime arar", "parameters": {"type": "OBJECT", "properties": {"kelime": {"type": "STRING"}}, "required": ["kelime"]}},
+    {"name": "oku", "description": "Oyun kodundan satır okur", "parameters": {"type": "OBJECT", "properties": {"dosya": {"type": "STRING"}, "satir": {"type": "INTEGER"}, "adet": {"type": "INTEGER"}}, "required": ["dosya"]}}]}]
+def sor_oyun(metin, notlar, oyun):
+    """Sohbet cevabı: model oyunun kodunda kendisi arar (en çok 6 tur), ekran görüntülerini de görür."""
+    R = [p for ad, b in oyun.resimler() for p in ({"text": "Ekran: " + ad}, {"inlineData": {"mimeType": "image/jpeg", "data": b}})]
+    liste = modeller(); liste = [m for m in liste if "flash" in m] + [m for m in liste if "flash" not in m]
+    for ad in liste[:8]:
+        ic = [{"role": "user", "parts": R + [{"text": metin}]}]
+        try:
+            for tur in range(7):
+                v = {"contents": ic}
+                v["tools"] = ARAC
+                if tur == 6: v["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
+                c = (cagir(f"models/{ad}:generateContent", v).get("candidates") or [{}])[0]; P = c.get("content", {}).get("parts", [])
+                F = [p["functionCall"] for p in P if "functionCall" in p]
+                if not F:
+                    y = "".join(p.get("text", "") for p in P if not p.get("thought")).strip()
+                    if y: return ad, y
+                    notlar.append(f"{ad}: boş ({c.get('finishReason')})"); break
+                ic.append(c["content"]); S = []
+                for f in F:
+                    a = f.get("args") or {}
+                    try: s = oyun.ara(a.get("kelime", "")) if f["name"] == "ara" else oyun.oku(a.get("dosya", ""), a.get("satir", 1), a.get("adet", 60))
+                    except Exception as e: s = "hata: " + type(e).__name__
+                    notlar.append(f"{ad} {f['name']} {a} -> {s[:60]!r}")
+                    S.append({"functionResponse": {"name": f["name"], "response": {"sonuc": s}, **({"id": f["id"]} if f.get("id") else {})}})
+                ic.append({"role": "user", "parts": S})
+        except urllib.error.HTTPError as e: notlar.append(f"{ad}: {hata_metni(e)}")
+        except Exception as e: notlar.append(f"{ad}: {type(e).__name__}")
+    return None, None
+
 def main():
     notlar, kotu = [], False
     if not KEY:
