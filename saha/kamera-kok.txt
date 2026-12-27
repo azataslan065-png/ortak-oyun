@@ -1,0 +1,154 @@
+                 camHedef.z + (son.pos.z - camHedef.z)*g);
+    bakHedef.set(bakHedef.x + (son.bak.x - bakHedef.x)*g,
+                 bakHedef.y + (son.bak.y - bakHedef.y)*g,
+                 bakHedef.z + (son.bak.z - bakHedef.z)*g);
+    return true;
+  }catch(e){ _duranKamGuc = 0; return false; }
+}
+/* KAMERA AÇISI SEÇİMİ (2026-10-10-B, onaylanan öneri 6). Oyuncu maçta kamerayı seçer (düğmesi, V tuşu ya da Ayarlar):
+   Yayın (varsayılan yan tribün açısı), Yakın (topa yakın, alçak yan açı), Arkadan (kendi hücum yönünün arkasından),
+   Kuşbakışı (yüksekten, sahayı geniş gösterir). Duran top, değişiklik ve tören kameraları seçimden bağımsız çalışır. */
+var KAMERA_MODLAR = [{ k:'yayin', ad:'Yayın' }, { k:'yakin', ad:'Yakın' }, { k:'arkadan', ad:'Arkadan' }, { k:'kus', ad:'Kuşbakışı' }];
+function kameraModUygula(cam, bak){
+  var m = AYAR.kamera || 'yayin'; if(m === 'yayin') return;
+  var s = kamYon();
+  var b = window._kamTop || ball.position, bz = Math.max(-HWZ, Math.min(HWZ, b.z));   // (2026-11-10-B) yumuşatılmış takip noktası
+  if(m === 'yakin'){
+    cam.set(Math.max(-HLX + 6, Math.min(HLX - 6, b.x)), 6.2, bz + s * 15); bak.set(b.x, 0.9, bz);
+  } else if(m === 'arkadan'){
+    var yon = (window._sahaOdaKonuk ? -dirA : dirA) || 1;
+    cam.set(Math.max(-HLX - 8, Math.min(HLX + 8, b.x - yon * 17)), 7.5, bz * 0.75); bak.set(b.x + yon * 12, 0.8, bz * 0.9);
+  } else if(m === 'kus'){
+    cam.set(Math.max(-HLX + 10, Math.min(HLX - 10, b.x * 0.85)), 46, bz * 0.4 + s * 16); bak.set(b.x * 0.9, 0, bz * 0.6);
+  }
+  /* (2026-10-17-D, kullanıcı ekran görüntüsü: Redmi 9A'da görüntü aşırı yakın ve alçak). KÖK SEBEP: bu açılarda kamera topa
+     15-20 m'ye kadar yaklaşıyor ama görüş açısı (yakınlaştırma) YAYIN kamerasının ~40 m'lik uzaklığına göre hesaplanmaya
+     devam ediyordu - "Yakın" açıda oyuncular ekranı dolduracak kadar büyüyor, saha görünmüyordu. Artık görüş açısı kameranın
+     GERÇEK uzaklığına göre: topun çevresinde Yakın ~32 m, Arkadan ~44 m, Kuşbakışı ~70 m genişlik görünür. */
+  try{
+    var gen = m === 'yakin' ? 32 : (m === 'arkadan' ? 44 : 70), uz = cam.distanceTo(bak), asp = camera.aspect || 1.78;
+    var hf = 2 * Math.atan(Math.tan(Math.atan((gen / 2) / Math.max(5, uz))) / asp) * 180 / Math.PI;
+    hf = Math.max(30, Math.min(75, hf));
+    if(window._kmFov == null || !isFinite(window._kmFov)) window._kmFov = hf;
+    window._kmFov += (hf - window._kmFov) * 0.15;       // yumuşak (yayın kamerasının o karedeki değerinden bağımsız)
+    camera.fov = window._kmFov; camera.updateProjectionMatrix();
+  }catch(e){}
+}
+function kameraDegistir(){
+  try{
+    var i = KAMERA_MODLAR.findIndex(function(x){ return x.k === (AYAR.kamera || 'yayin'); });
+    var y = KAMERA_MODLAR[(i + 1) % KAMERA_MODLAR.length]; AYAR.kamera = y.k; ayarKaydet();
+    var e = document.getElementById('kamEtiket');
+    if(!e){ e = document.createElement('div'); e.id = 'kamEtiket'; document.body.appendChild(e); }
+    e.textContent = ' ' + y.ad; e.style.opacity = '1'; clearTimeout(kameraDegistir._t); kameraDegistir._t = setTimeout(function(){ e.style.opacity = '0'; }, 1300);
+    try{ if(_shellSayfa === 'ayar') sayAyarCiz(); }catch(_e){}
+  }catch(e){ _sessiz(e, 'kameraDegistir', 'saha_oyun'); }
+}
+function yayinKamerasi(dt){
+  // GUVENLIK: Bu islev her karede cizim dongusunden cagriliyor. Icinde bir hata olursa
+  // dongu durur ve ekran siyah kalir. Hata durumunda eski sabit kadraja dusulur.
+  try{ return _yayinKamerasiIc(dt); }
+  catch(e){
+    try{ if(window.DiagSaha) DiagSaha('yayinKamerasi', e); }catch(_e){self.__ds&&self.__ds(26542,_e)}
+    var s0 = kamYon();
+    return { y:13, z:s0*(HWZ+10) };
+  }
+}
+/* YAYIN KAMERASI - eFOOTBALL VİDEOSUNA GÖRE (2026-10-16-B, kullanıcı videosu: "kamera takip hızı, ekran yumuşaklığı...").
+   Videodan ölçülenler: kamera yan tribünden ~22-25° eğimle bakar; topun hem boyunu (X) hem enini (Z) izler - top uzak taca
+   gidince kamera da sahaya doğru kayar, yakın taca gelince tribüne çekilip daha dik bakar; topun çevresinde ~50 m genişlik
+   görünür (orta yuvarlak ekran genişliğinin üçte biri); hareket yumuşak, top ani yön değiştirdiğinde kamera ~0,4 sn geriden
+   gelir; bakış noktası topun gittiği yöne hafif önden bakar.
+   ÖNCEKİ: kamera hep yakın tacın 10 m dışında, yalnızca X'te izliyordu; top uzak tarafta küçük kalıyordu. */
+var _ykLead = 0;
+function _yayinKamerasiIc(dt){
+  var s = kamYon();                         // (2026-10-17-A) iki cihaz aynı kamerayı kullanır (bkz. kamYon)
+  var bz = Math.max(-HWZ, Math.min(HWZ, ball.position.z * s));       // +HWZ = kameraya yakın taç
+  // (2026-10-16-C, kullanıcı: "kamera maç esnasında çok hareketli") Kamera topun eninin yalnızca YARISI kadar kayar
+  // (önceden tamamı), takip ve zum daha yumuşak.
+  var zc = Math.min(HWZ + 17, bz * 0.5 + 36);                       // tribün yapısına girmesin
+  var yak = Math.max(0, (bz * 0.5 + 36) - zc);                      // yakın taçta kamera daha dik bakar
+  var y = 17.5 + yak * 0.18;
+  var z = s * zc;
+  // Görüş: topun çevresinde ~50 m genişlik.
+  try{
+    var uz = Math.hypot(zc - bz, y);
+    var hedefFov = 2 * Math.atan(Math.tan(Math.atan(25 / uz)) / (camera.aspect || 1.78)) * 180 / Math.PI;
+    hedefFov = Math.max(22, Math.min(70, hedefFov));
+    _yayinZoom += (hedefFov - _yayinZoom) * Math.min(1, (dt || 0.016) * 0.9);
+    if(_yayinZoom < 10 || !isFinite(_yayinZoom)) _yayinZoom = hedefFov;
+    if(Math.abs(camera.fov - _yayinZoom) > 0.05){ camera.fov = _yayinZoom; camera.updateProjectionMatrix(); }
+  }catch(e){_sessiz(e,'_yayinKamerasiIc:fov','saha_oyun');}
+  return { y:y, z:z };
+}
+  // çizgisine YAKIN konumda duruyor (gerçek bir tribün/yayın kamerası gibi tek bir
+  // taraftan izliyor, topu izlemek için Z ekseninde sürekli sahanın öbür ucuna
+  // zıplamıyor) ve yükseklik büyük ölçüde alçaltıldı - klasik yandan/tribün açısı.
+  const KAMERA_YUKSEKLIK = 12;                 // eskiden 19 - tepeden görünümü önlemek için alçaltıldı
+  const KAMERA_KENAR_Z = (HWZ - 5) * kamYon();     // saha sınırı İÇİNDE, sabit tek bir kenar çizgisine yakın
+  // (2026-10-16-B) Topun gittiği yöne hafif önden bakış (en fazla 6 m), yumuşak.
+  _ykLead += (Math.max(-3.5, Math.min(3.5, bVel.x * 0.2)) - _ykLead) * Math.min(1, dt * 0.8);
+  /* DEPARDA EKRAN TİTREMESİ (2026-11-10-B, kullanıcı: "oyuncu hızlı koşunca ekran titreyerek ilerliyor"). KÖK SEBEP: kameranın BAKIŞ noktası
+     topun anlık konumuna hiç süzülmeden kilitliydi. Top sürerken top her dokunuşta (deparda saniyede ~3 kez) ayaktan 0,5 m açılıp geri
+     geliyor; bakış noktası da onunla ileri-geri gidiyordu. ÖLÇÜM (deparda, 7 m/sn): bakış noktasının hızı -9,7 ile +14,1 m/sn arasında
+     salınıyor, oyuncu ekranda kare başına -1,8 ile +4,7 piksel arasında ileri-geri kayıyordu - bütün saha sarsılıyor gibi görünüyordu.
+     ŞİMDİ kamera "takip noktası"nı izler: top sürülüyorsa topu süren OYUNCUNUN konumu (dokunuş salınımı yok), değilse top; nokta ayrıca
+     yumuşatılır. Top bir anda uzağa giderse (duran top, santra) nokta beklemeden oraya geçer. Bütün kamera açıları bu noktayı kullanır. */
+  const _kt = window._kamTop || (window._kamTop = new THREE.Vector3(ball.position.x, 0, ball.position.z));
+  { let _hx = ball.position.x, _hz = ball.position.z;
+    if (_sahipK && !_gkTutan && topuSuruyor(_sahipK)){ _hx = _sahipK.obj.position.x; _hz = _sahipK.obj.position.z; }
+    if (duran || frozen > 0 || Math.abs(_hx - _kt.x) > 14 || Math.abs(_hz - _kt.z) > 14){ _kt.x = _hx; _kt.z = _hz; }
+    else { const _ka = 1 - Math.exp(-dt * 9); _kt.x += (_hx - _kt.x) * _ka; _kt.z += (_hz - _kt.z) * _ka; } }
+  const cx = Math.max(-HLX+10, Math.min(HLX-10, _kt.x + _ykLead));
+  const cz = Math.max(-HWZ+6, Math.min(HWZ-6, KAMERA_KENAR_Z + _kt.z*0.22));
+  // ══════════════════════════════════════════════════════════════════════════════════════
+  // KAMERA TITREMESI DUZELTMESI (kullanici: "top taca cikinca kamera kasiyor")
+  // KOK SEBEP: Acil kilit TEK bir esige (0.78) bagliydi ve ANLIK sicrama yapiyordu
+  // (lerp carpani 1). Top yan cizgiye gidince ekran kenarina dayaniyor ve esik her
+  // karede asilip birakiliyordu: bir kare aninda sicra, sonraki kare yumusak gec -
+  // gozle "kasma" olarak gorunen sey buydu.
+  // IKI DUZELTME:
+  //  1) HISTEREZIS - kilide GIRME esigi 0.82, CIKMA esigi 0.70. Aradaki olu bant
+  //     sinirda gidip gelmeyi imkansiz kilar.
+  //  2) ANLIK SICRAMA KALDIRILDI - kilitliyken de lerp kullanilir, sadece daha hizli.
+  //     Anlik atlamak kamerayi isinlar; hizli ama surekli hareket goz icin dogaldir.
+  // ══════════════════════════════════════════════════════════════════════════════════════
+  try{
+    const _bp = ball.position.clone().project(camera);
+    const _gecersiz = (!isFinite(_bp.x) || !isFinite(_bp.y));
+    if (_gecersiz || Math.abs(_bp.x) > 0.82 || Math.abs(_bp.y) > 0.82) window._kamAcil = true;
+    else if (Math.abs(_bp.x) < 0.70 && Math.abs(_bp.y) < 0.70) window._kamAcil = false;
+  }catch(e){ window._kamAcil = false; }
+  const _acilKilit = !!window._kamAcil;
+  var _yk = yayinKamerasi(dt); camHedef.set(cx, _yk.y, _yk.z);
+  // Bakis hedefi de yumusatilir: onceden kilitliyken topun Z'sine ANINDA geciyordu,
+  // bu da aci kaymasi yaratiyordu. Ara degiskende tutulup lerp'lenir.
+  const _bakZ = _kt.z;
+  if (window._bakZson == null) window._bakZson = _bakZ;
+  window._bakZson += (_bakZ - window._bakZson) * Math.min(1, dt * (_acilKilit ? 6.0 : 2.0));
+  bakHedef.set(cx, 0.6, window._bakZson);
+  try{ kameraModUygula(camHedef, bakHedef); }catch(e){self.__ds&&self.__ds(27273,e)}
+  // DURAN TOP: atıcının arkasına geç, vuruştan sonra normale dön.
+  const _duranKam = duranKameraHarmanla(dt, camHedef, bakHedef);
+  // DEĞİŞİKLİK KAMERASI (2026-09-27-R): sahanın içinden taç çizgisindeki iki oyuncuya bakar.
+  const _dk = window._degKam;
+  /* 2026-09-27-S (kullanıcı: "kamera sadece bir oyuncuyu gösteriyor"): ÖNCEDEN kamera
+     sahanın içinden taç çizgisine DİK bakıyordu; çıkan oyuncu içeride, giren dışarıda
+     durduğu için ikisi aynı bakış hattına diziliyor, öndeki arkadakini örtüyordu.
+     ŞİMDİ kamera taç çizgisi BOYUNCA, hafif içeriden (3/4 profil) bakar: iki oyuncu
+     yan yana görünür. Bakış noktası da yumuşak geçişli ve sabit tutulur - görüntü
+     titremez, ani dönmez. */
+  if (_dk && _dk.mod === 'takip' && _dk.hedef){
+    // 2026-10-04-B: kamera hedef oyuncuyu (önce çıkan oyuncu, sonra kulübeye yürüyen) sahanın içinden 3/4 açıyla izler.
+    const hp = _dk.hedef.position, kx = hp.x > 0 ? -1 : 1;
+    camHedef.set(hp.x + kx*4.8, _dk.kulube ? 2.9 : 2.3, Math.min(HWZ - 2, hp.z - _dk.s*(_dk.kulube ? 7.5 : 5.2)));
+    bakHedef.set(hp.x, 1.1, hp.z);
+  } else if (_dk){
+    const kx = _dk.x > 0 ? -1 : 1;                           // saha ortasına doğru taraftan
+    camHedef.set(_dk.x + kx*5.2, 2.1, _dk.z - _dk.s*3.4);
+    bakHedef.set(_dk.x, 1.15, _dk.z);
+  }
+  camera.position.lerp(camHedef, Math.min(1, dt * (_dk ? 1.8 : (_duranKam ? 3.5 : (_acilKilit ? 5.0 : 1.7)))));   // (2026-10-16-C) daha sakin takip
+  if (!window._kamBak) window._kamBak = bakHedef.clone();
+  if (_dk || window._kamBakGecis > 0){
+    window._kamBak.lerp(bakHedef, Math.min(1, dt * 2.2));    // değişiklik kamerası: yumuşak bakış

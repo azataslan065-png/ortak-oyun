@@ -1,0 +1,15 @@
+{
+ "baglam": [
+  "saha/cevap/hepsi-tur6.md",
+  "saha/cevap/kural1-tur1.md",
+  "saha/cevap/kural2-tur1.md",
+  "saha/kamera-kok.txt",
+  "saha/fark-tur7.txt"
+ ],
+ "resim": [
+  "saha/resim/duran_top_ve_rakip_analizi.jpg",
+  "saha/resim/kamera_arkadan_ve_yayin.jpg"
+ ],
+ "gorev": "Sen SAHA futbol oyununun denetçisisin (KÖK = eski oyun saha.html, Godot = yeni sürüm; oynanış ve sayılar aynı kalmalı). AZAT'ın sözü: \"Denetim uyuyor, maç yapılırken kamera açısı değişiyor. Geçiş animasyonu sadece pozisyon tekrarları için üretildi.\" Yani son iki hatayı sen de Claude da kaçırdınız.\nAşağıda önceki cevapların (6. tur ve kural 1-2), 6. turdan beri yapılan kod farkı, KÖK kamera kodu ve görüntüler var.\n1. Kamera: Godot _kamera, _kamera_modu ve _duran_kamera KÖK ile aynı mı? Maçın herhangi bir anında (santra, taç, gol sonrası, devre arası, duraklatma dönüşü, tekrar dönüşü, konuk cihaz) seçilen açı kendiliğinden değişebilir mi?\n2. Geçiş animasyonu (gecis().oynat) farkta ve notlarda yalnız tekrar ve VAR'da mı kaldı?\n3. kural1 ve kural2 raporlarındaki her maddeyi tek tek yaz: ÇÖZÜLDÜ / ÇÖZÜLMEDİ, kod satırıyla. Hareket hızları, yapay zekâ kararları ve top sürme ritmi bilerek sonraki adımda; onları 'sıradaki adım' diye işaretle.\n4. Farkta yeni hata ara; hangi durumda ne olur, kodla göster. Emin olmadığını ayır.\nÖNEM 1 oyunu bozar, 2 görülür fark, 3 küçük. Sonda: TAKIM: ONAY/RET, KAMERA: ONAY/RET, KURAL1: ONAY/RET, KURAL2: ONAY/RET.",
+ "cikti": "saha/cevap/hepsi-tur7.md"
+}
