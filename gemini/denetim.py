@@ -3,7 +3,7 @@ Girdi PAKET (JSON): {"ad": "...", "no": issue, "istek": "...", "parcalar": ["kod
 import json, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 KIM = os.environ["KIM"]; P = json.loads(os.environ["PAKET"])
-SAHNE = "mac toren_giris toren_giris_gec toren_ikinci toren_ikinci_gec devre_arasi devre_arasi_devam duraklat duraklat_devam tac korner kale serbest penalti gol_tekrari degisim mac_sonu menu_kadro menu_transfer menu_antrenman menu_ayarlar".split()
+SAHNE = "mac toren_giris toren_giris_gec toren_ikinci toren_ikinci_gec devre_arasi devre_arasi_devam duraklat duraklat_devam kilit kilit_devam cizgi tac korner kale serbest penalti gol_tekrari degisim mac_sonu menu_kadro menu_transfer menu_antrenman menu_ayarlar".split()
 def yaz(kim, govde): subprocess.run(["gh", "api", f"repos/{os.environ['REPO']}/issues/{P['no']}/comments", "--input", "-"], input=json.dumps({"body": ("🔵 **Gemini**" if kim == "gemini" else "🟢 **Groq**") + " · " + govde}), text=True, check=True, stdout=subprocess.DEVNULL)
 def goruntu():
     """İKİNCİ TUR (yalnız Gemini görebilir): denetçilerin istediği ekranların gerçek görüntüsüne bakıp her iddiaya hüküm verir.
