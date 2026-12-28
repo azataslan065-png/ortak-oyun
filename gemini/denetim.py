@@ -37,16 +37,16 @@ Sahne adında _gec varsa törendeki Geç düğmesine gerçekten basıldıktan so
 ISTEM = """Sen bir Godot 4.6 (GDScript) kod denetçisisin. Aşağıda Türkçe bir mobil futbol oyunundan fonksiyonlar var. Oyunun bu sürümünde İSTENEN davranış:
 %s
 
-Kodu satır satır oku; isteğe, futbol kuralına ya da kodun kendi açıklamalarına aykırı davranan GERÇEK hataları bul. Kodda hata olmayabilir de: emin olmadığını, üslubu ve "olabilir" türü genel uyarıları yazma. Verilmeyen fonksiyonların doğru çalıştığını varsay. Yeni özellik önerme.
+Kodu satır satır oku; isteğe, futbol kuralına ya da kodun kendi açıklamalarına aykırı davranan GERÇEK hataları bul. Kodda hata olmayabilir de: emin olmadığını, üslubu ve "olabilir" türü genel uyarıları yazma. Verilmeyen fonksiyonların doğru çalıştığını varsay. Yeni özellik önerme. Her maddeyi yazmadan önce KENDİN ÇÜRÜTMEYE çalış: satırdan önce ve sonra çalışan koda, eşzamanlı sinyallere ve Godot 4 komutlarının gerçek anlamına bak (Camera3D.unproject_position dünya→ekran, project_position ekran→dünya). Yazdığın madde diğer denetçiye çürüttürülecek; kanıtsız madde silinir ve hanene yanlış yazılır.
 Notlar: dis = oyundan çıkmış oyuncu; takim 1 = kullanıcı (ev), -1 = rakip (dep); mevki "K" = kaleci; duran_oyuncu = duran topu kullanacak oyuncu; hy(t) = t takımının hücum yönü.
-YALNIZ şu JSON'u yaz: {"bulgular": [{"fonksiyon": "ad", "satir": "hatalı satırın aynısı", "neden": "maçta ne olur", "sinama": "nasıl denenir", "goruntu": "iddianı gösterecek ekran: listeden bir ad ya da boş"}]} (hata yoksa boş liste)
+YALNIZ şu JSON'u yaz: {"bulgular": [{"fonksiyon": "ad", "satir": "hatalı satırın aynısı", "neden": "maçta ne olur", "kanit": "adım adım somut değerler: şu girdiyle şu satır şu değeri üretir, olması gereken şu", "sinama": "nasıl denenir", "goruntu": "iddianı gösterecek ekran: listeden bir ad ya da boş"}]} (hata yoksa boş liste)
 
 Görüntü listesi: """ + ", ".join(SAHNE) + """. Kod dışında gözle görülecek bir belirti varsa mutlaka seç; oyundan o ekranın gerçek fotoğrafı çekilip iddian sınanacak.
 
 === KOD ===
 %s"""
-def sor(m):
-    if KIM == "groq":
+def sor(m, kim=None):
+    if (kim or KIM) == "groq":
         import groq
         for i in range(4):
             try:
@@ -60,13 +60,40 @@ def sor(m):
     import sor as g
     n = []; g.BEKLE = 180; r = g.sor(m, n, hizli=True); print("\n".join(n)); return r
 if P.get("delil"): goruntu(); sys.exit()
-out = []; model = None; hata = 0
+CURUT = """Sen kıdemli bir Godot 4.6 (GDScript) uzmanısın. Başka bir denetçi aşağıdaki kod için hata iddiaları yazdı; denetçi sık sık yanılıyor. Görevin her iddiayı ÇÜRÜTMEYE çalışmak: kodu baştan sona izle, Godot komutlarının gerçek davranışını düşün, somut değer koyup hesapla.
+İstenen davranış:
+%s
+
+İddialar (JSON): %s
+
+Her iddia için yalnız şu JSON'u yaz: {"karar": [{"no": 1, "gercek": true ya da false, "neden": "en fazla 30 kelime, somut"}]}. Kodda gerçekten gösterilemeyen, varsayıma dayanan, isteğe zaten uyan ya da komutu yanlış bilen iddia false'tur.
+
+=== KOD ===
+%s"""
+duz = lambda t: re.sub(r"\s+", "", re.sub(r"#.*", "", str(t)))
+out = []; model = None; hata = 0; elenen = []; DIGER = "groq" if KIM == "gemini" else "gemini"; AD = {"gemini": "Gemini", "groq": "Groq"}
 for i, k in enumerate(P["parcalar"]):
     if i: time.sleep(62 if KIM == "groq" else 5)
     model2, y = sor(ISTEM % (P["istek"], k)); model = model2 or model
-    try: out += [dict(b, parca=i + 1) for b in json.loads(re.search(r"\{.*\}", y, re.S).group(0))["bulgular"]]
-    except Exception: hata += 1; print("okunamadı", (y or "")[:500])
-S = json.dumps({"ad": P["ad"], "kim": KIM, "model": model, "okunamayan": hata, "bulgular": out}, ensure_ascii=False)
-print("SONUC", S)
-govde = "\n\n".join(f"{i}. {b.get('fonksiyon', '?')}\nSatır: {str(b.get('satir', '')).strip()}\nNe olur: {b.get('neden', '')}\nNasıl denenir: {b.get('sinama', '')}" + (f"\n📷 İstediği görüntü: {b['goruntu']}" if b.get('goruntu') in SAHNE else "") for i, b in enumerate(out, 1)) or ("Rapor yazılamadı (servis yoğun)." if hata else "Baktığım kodda hata bulmadım.")
+    try: B = [dict(b, parca=i + 1) for b in json.loads(re.search(r"\{.*\}", y, re.S).group(0))["bulgular"]]
+    except Exception: hata += 1; print("okunamadı", (y or "")[:500]); continue
+    kod = duz(k); kalan = []
+    for b in B:   # 1. eleme: gösterdiği satır kodda gerçekten var mı, kanıt yazmış mı
+        st = [duz(x) for x in str(b.get("satir", "")).splitlines() if len(duz(x)) > 5]
+        if not st or not all(x in kod for x in st): elenen.append((b, "gösterdiği satır kodda yok"))
+        elif len(str(b.get("kanit", ""))) < 25: elenen.append((b, "kanıt yazmamış"))
+        else: kalan.append(b)
+    if kalan:   # 2. eleme: diğer denetçi çürütmeye çalışır
+        _, c = sor(CURUT % (P["istek"], json.dumps([{"no": n, **{a: b.get(a, "") for a in ("fonksiyon", "satir", "neden", "kanit")}} for n, b in enumerate(kalan, 1)], ensure_ascii=False), k), DIGER)
+        try: K = {int(x["no"]): x for x in json.loads(re.search(r"\{.*\}", c, re.S).group(0))["karar"]}
+        except Exception: K = None; print("çürütme okunamadı", (c or "")[:300])
+        for n, b in enumerate(kalan, 1):
+            v = (K or {}).get(n)
+            if v and v.get("gercek") is True: out.append(dict(b, dogrulama=f"{AD[DIGER]} de doğruladı: {v.get('neden', '')}"))
+            elif v: elenen.append((b, f"{AD[DIGER]} çürüttü: {v.get('neden', '')}"))
+            else: out.append(dict(b, dogrulama=f"{AD[DIGER]} bakamadı, doğrulanmadı"))
+print("SONUC", json.dumps({"ad": P["ad"], "kim": KIM, "model": model, "okunamayan": hata, "bulgular": out, "elenen": [dict(b, eleme=n) for b, n in elenen]}, ensure_ascii=False))
+if P.get("sessiz"): sys.exit()   # sınav (tuzaklı kopya): sonuç yalnız günlüğe
+govde = "\n\n".join(f"{i}. {b.get('fonksiyon', '?')}\nSatır: {str(b.get('satir', '')).strip()}\nNe olur: {b.get('neden', '')}\nKanıt: {b.get('kanit', '')}\n{b['dogrulama']}\nNasıl denenir: {b.get('sinama', '')}" + (f"\n📷 İstediği görüntü: {b['goruntu']}" if b.get('goruntu') in SAHNE else "") for i, b in enumerate(out, 1)) or ("Rapor yazılamadı (servis yoğun)." if hata else "Kanıtlanabilen hata bulmadım.")
+if elenen: govde += f"\n\nKendi süzgecinde elenen madde: {len(elenen)} (kanıtsız ya da çürütüldü, kimseyi oyalamaz)."
 yaz(KIM, f"kör denetim {P['ad']}\n\n{govde}")
