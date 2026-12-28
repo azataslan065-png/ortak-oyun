@@ -3,22 +3,23 @@ Girdi PAKET (JSON): {"ad": "...", "no": issue, "istek": "...", "parcalar": ["kod
 import json, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 KIM = os.environ["KIM"]; P = json.loads(os.environ["PAKET"])
-SAHNE = "mac toren_giris toren_giris_gec toren_ikinci toren_ikinci_gec devre_arasi duraklat duraklat_devam tac korner kale serbest penalti gol_tekrari degisim mac_sonu menu_kadro menu_transfer menu_antrenman menu_ayarlar".split()
+SAHNE = "mac toren_giris toren_giris_gec toren_ikinci toren_ikinci_gec devre_arasi devre_arasi_devam duraklat duraklat_devam tac korner kale serbest penalti gol_tekrari degisim mac_sonu menu_kadro menu_transfer menu_antrenman menu_ayarlar".split()
 def yaz(kim, govde): subprocess.run(["gh", "api", f"repos/{os.environ['REPO']}/issues/{P['no']}/comments", "--input", "-"], input=json.dumps({"body": ("🔵 **Gemini**" if kim == "gemini" else "🟢 **Groq**") + " · " + govde}), text=True, check=True, stdout=subprocess.DEVNULL)
 def goruntu():
     """İKİNCİ TUR (yalnız Gemini görebilir): denetçilerin istediği ekranların gerçek görüntüsüne bakıp her iddiaya hüküm verir.
     P["delil"]: [{"iddia", "kim", "sahne", "url", "durum", "medya"}]; url yalnız saha deposunun görüntüleri olabilir."""
     if KIM != "gemini": return
     import base64, urllib.request, sor as g
+    g.BEKLE = 90
     for d in P["delil"]:
         if not d["url"].startswith("https://raw.githubusercontent.com/azataslan065-png/saha/"): continue
         b = base64.b64encode(urllib.request.urlopen(d["url"], timeout=60).read()).decode()
         m = f"""Bir mobil futbol oyununun denetçisisin. Kod okunarak yazılan iddia ({d['kim']}): {d['iddia']}
 Ekteki görüntü oyunun o anından alındı ({d['sahne']}). Oyunun o anda ölçülen durumu: {d['durum']}
-Sahne adında _gec varsa törendeki Geç düğmesine gerçekten basıldıktan sonrasıdır; duraklat_devam: çubuk basılıyken duraklatılıp devam edildikten sonrası.
+Sahne adında _gec varsa törendeki Geç düğmesine gerçekten basıldıktan sonrasıdır; duraklat_devam ve devre_arasi_devam: çubuk, Koş ve Şut basılıyken ekran açılmış, parmaklar panelde kaldırılmış, sonra oyuna dönülmüştür.
 Görüntüye ve ölçüme bakarak karar ver. İlk satır yalnız biri: HATA VAR / HATA YOK / BU GÖRÜNTÜ KANITLAMAZ. Sonra en fazla 45 kelimeyle görüntüde gerçekten ne gördüğünü ve kararının nedenini yaz. Görmediğini görmüş gibi yazma. Türkçe."""
         y = None
-        for model in [x for x in g.modeller() if "flash" in x][:6]:
+        for model in [x for x in g.modeller() if "flash" in x][:10]:
             try:
                 c = (g.cagir(f"models/{model}:generateContent", {"contents": [{"role": "user", "parts": [{"text": m}, {"inlineData": {"mimeType": "image/jpeg", "data": b}}]}]}).get("candidates") or [{}])[0]
                 y = "".join(p.get("text", "") for p in c.get("content", {}).get("parts", []) if not p.get("thought")).strip()
