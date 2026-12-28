@@ -11,17 +11,22 @@ def goruntu():
     if KIM != "gemini": return
     import base64, urllib.request, sor as g
     g.BEKLE = 90
+    KOK = "https://raw.githubusercontent.com/azataslan065-png/saha/"
+    al = lambda u: {"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(urllib.request.urlopen(u, timeout=60).read()).decode()}}
+    for i in range(4):
+        try: ML = [x for x in g.modeller() if "flash" in x][:10]; break
+        except Exception as e: print("liste", getattr(e, "code", e)); time.sleep(20)
     for d in P["delil"]:
-        if not d["url"].startswith("https://raw.githubusercontent.com/azataslan065-png/saha/"): continue
-        b = base64.b64encode(urllib.request.urlopen(d["url"], timeout=60).read()).decode()
+        if not d["url"].startswith(KOK) or not d.get("ornek", KOK).startswith(KOK): continue
+        R = ([{"text": "DOĞRU GÖRÜNÜM ÖRNEĞİ:"}, al(d["ornek"])] if d.get("ornek") else []) + [{"text": "DENETLENEN GÖRÜNTÜ:"}, al(d["url"])]
         m = f"""Bir mobil futbol oyununun denetçisisin. Kod okunarak yazılan iddia ({d['kim']}): {d['iddia']}
 Ekteki görüntü oyunun o anından alındı ({d['sahne']}). Oyunun o anda ölçülen durumu: {d['durum']}
 Sahne adında _gec varsa törendeki Geç düğmesine gerçekten basıldıktan sonrasıdır; duraklat_devam ve devre_arasi_devam: çubuk, Koş ve Şut basılıyken ekran açılmış, parmaklar panelde kaldırılmış, sonra oyuna dönülmüştür.
-Görüntüye ve ölçüme bakarak karar ver. İlk satır yalnız biri: HATA VAR / HATA YOK / BU GÖRÜNTÜ KANITLAMAZ. Sonra en fazla 45 kelimeyle görüntüde gerçekten ne gördüğünü ve kararının nedenini yaz. Görmediğini görmüş gibi yazma. Türkçe."""
+Örnek verildiyse iki görüntüyü karşılaştır: orta yuvarlağın ekrandaki büyüklüğü, görünen oyuncu sayısı ve oyuncu boyu aynı mı? Belirgin farklıysa kamera açısı farklıdır. Görüntüye ve ölçüme bakarak karar ver. İlk satır yalnız biri: HATA VAR / HATA YOK / BU GÖRÜNTÜ KANITLAMAZ. Sonra en fazla 45 kelimeyle görüntüde gerçekten ne gördüğünü ve kararının nedenini yaz. Görmediğini görmüş gibi yazma. Türkçe."""
         y = None
-        for model in [x for x in g.modeller() if "flash" in x][:10]:
+        for model in ML:
             try:
-                c = (g.cagir(f"models/{model}:generateContent", {"contents": [{"role": "user", "parts": [{"text": m}, {"inlineData": {"mimeType": "image/jpeg", "data": b}}]}]}).get("candidates") or [{}])[0]
+                c = (g.cagir(f"models/{model}:generateContent", {"contents": [{"role": "user", "parts": [{"text": m}] + R}]}).get("candidates") or [{}])[0]
                 y = "".join(p.get("text", "") for p in c.get("content", {}).get("parts", []) if not p.get("thought")).strip()
                 if y: break
             except Exception as e: print(model, type(e).__name__, getattr(e, "code", ""))
