@@ -35,4 +35,5 @@ for i, k in enumerate(P["parcalar"]):
 S = json.dumps({"ad": P["ad"], "kim": KIM, "model": model, "okunamayan": hata, "bulgular": out}, ensure_ascii=False)
 print("SONUC", S)
 bas = "🔵 **Gemini**" if KIM == "gemini" else "🟢 **Groq**"
-subprocess.run(["gh", "api", f"repos/{os.environ['REPO']}/issues/{P['no']}/comments", "--input", "-"], input=json.dumps({"body": f"{bas} · kör denetim {P['ad']}\n```json\n{S}\n```"}), text=True, check=True, stdout=subprocess.DEVNULL)
+govde = "\n\n".join(f"{i}. {b.get('fonksiyon', '?')}\nSatır: {str(b.get('satir', '')).strip()}\nNe olur: {b.get('neden', '')}\nNasıl denenir: {b.get('sinama', '')}" for i, b in enumerate(out, 1)) or ("Rapor yazılamadı (servis yoğun)." if hata else "Baktığım kodda hata bulmadım.")
+subprocess.run(["gh", "api", f"repos/{os.environ['REPO']}/issues/{P['no']}/comments", "--input", "-"], input=json.dumps({"body": f"{bas} · kör denetim {P['ad']}\n\n{govde}"}), text=True, check=True, stdout=subprocess.DEVNULL)
