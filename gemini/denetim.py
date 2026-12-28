@@ -26,6 +26,7 @@ Görüntüye ve ölçüme bakarak karar ver. İlk satır yalnız biri: HATA VAR 
                 if y: break
             except Exception as e: print(model, type(e).__name__, getattr(e, "code", ""))
         print("HUKUM", json.dumps({"sahne": d["sahne"], "model": model, "cevap": y}, ensure_ascii=False))
+        if d.get("sessiz"): continue   # tuzak fotoğraf: hüküm yalnız günlüğe
         yaz("gemini", f"görüntülü denetim, {d['sahne']}\n\nİddia ({d['kim']}): {d['iddia']}\n\n{y or 'Şu an görüntüye bakamadım (servis yoğun).'}" + (f"\n\n📷 {d['medya']}" if d.get("medya") else ""))
         time.sleep(5)
 ISTEM = """Sen bir Godot 4.6 (GDScript) kod denetçisisin. Aşağıda Türkçe bir mobil futbol oyunundan fonksiyonlar var. Oyunun bu sürümünde İSTENEN davranış:
