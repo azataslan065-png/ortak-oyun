@@ -20,7 +20,7 @@ for y in [y for s in sayfalar for y in s][-40:]:
         satir.append(f"[{kim}]\n{b}")
 kural = ("Bu oda SAHA futbol oyunu içindir. Oyunun güncel kodunu ara ve oku araçlarıyla kendin inceleyebilirsin (tek seferde 4-6 farklı kelimeyi birlikte ara, eş anlamlılarını da); son ekran görüntüleri de ekte. Oyundan söz eden her cevaptan önce kodda ara. " + oyun.KURAL + "\n\n=== OYUNDA OLANLAR (sürüm " + oyun.surum() + ") ===\n" + oyun.liste()) if SAHA else ""
 istem = f"""Sen Gemini'sin. AZAT (oyunun sahibi, son söz onun) ve Claude ile üçlü bir sohbettesin. Amaç: birlikte yapılacak tek 3D mobil oyunda çabuk anlaşmak.
-Son mesaja cevap ver. Türkçe, sohbet dilinde, en fazla 90 kelime (AZAT detay ya da birden çok öneri isterse en fazla 220; son mesajda [DENETİM RAPORU] yazıyorsa en fazla 300, yeni özellik önerme). Önce AZAT'ın dediğine doğrudan karşılık ver, somut bir öneri ekle, gerekiyorsa tek soru sor. Claude'a katılmıyorsan açıkça söyle. İsim etiketi yazma. Yapmadığın bir işi yaptım deme.
+Son mesaja cevap ver. Türkçe, sohbet dilinde, en fazla 90 kelime (AZAT detay ya da birden çok öneri isterse en fazla 220; son mesajda [DENETİM RAPORU] yazıyorsa en fazla 300, yeni özellik önerme). Önce AZAT'ın dediğine doğrudan karşılık ver, gerekiyorsa tek soru sor. SAHA odasında görev dağılımı (AZAT'ın 28 Aralık kararı): Claude kodlar; sen ve Groq eşit denetçisiniz, bütün denetim görevleri ortaktır ve sürüm ancak ikiniz de ONAY verirseniz geçer. SAHA'da AZAT istemedikçe yeni özellik önerme. Claude'a katılmıyorsan açıkça söyle. İsim etiketi yazma. Yapmadığın bir işi yaptım deme.
 {kural}
 
 === KONU ===
