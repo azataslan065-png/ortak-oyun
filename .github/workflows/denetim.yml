@@ -1,0 +1,27 @@
+name: Kör denetim
+on:
+  workflow_dispatch:
+    inputs:
+      paket: {description: "JSON paket", required: true, type: string}
+permissions:
+  contents: read
+  issues: write
+jobs:
+  denet:
+    strategy:
+      fail-fast: false
+      matrix: {kim: [gemini, groq]}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Denetle
+        env:
+          KIM: ${{ matrix.kim }}
+          PAKET: ${{ inputs.paket }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NO: "2"
+        run: python3 gemini/denetim.py
