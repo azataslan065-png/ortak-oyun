@@ -3,12 +3,38 @@ Girdi PAKET (JSON): {"ad": "...", "no": issue, "istek": "...", "parcalar": ["kod
 import json, os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 KIM = os.environ["KIM"]; P = json.loads(os.environ["PAKET"])
+SAHNE = "mac toren_giris toren_giris_gec toren_ikinci toren_ikinci_gec devre_arasi duraklat duraklat_devam tac korner kale serbest penalti gol_tekrari degisim mac_sonu menu_kadro menu_transfer menu_antrenman menu_ayarlar".split()
+def yaz(kim, govde): subprocess.run(["gh", "api", f"repos/{os.environ['REPO']}/issues/{P['no']}/comments", "--input", "-"], input=json.dumps({"body": ("🔵 **Gemini**" if kim == "gemini" else "🟢 **Groq**") + " · " + govde}), text=True, check=True, stdout=subprocess.DEVNULL)
+def goruntu():
+    """İKİNCİ TUR (yalnız Gemini görebilir): denetçilerin istediği ekranların gerçek görüntüsüne bakıp her iddiaya hüküm verir.
+    P["delil"]: [{"iddia", "kim", "sahne", "url", "durum", "medya"}]; url yalnız saha deposunun görüntüleri olabilir."""
+    if KIM != "gemini": return
+    import base64, urllib.request, sor as g
+    for d in P["delil"]:
+        if not d["url"].startswith("https://raw.githubusercontent.com/azataslan065-png/saha/"): continue
+        b = base64.b64encode(urllib.request.urlopen(d["url"], timeout=60).read()).decode()
+        m = f"""Bir mobil futbol oyununun denetçisisin. Kod okunarak yazılan iddia ({d['kim']}): {d['iddia']}
+Ekteki görüntü oyunun o anından alındı ({d['sahne']}). Oyunun o anda ölçülen durumu: {d['durum']}
+Sahne adında _gec varsa törendeki Geç düğmesine gerçekten basıldıktan sonrasıdır; duraklat_devam: çubuk basılıyken duraklatılıp devam edildikten sonrası.
+Görüntüye ve ölçüme bakarak karar ver. İlk satır yalnız biri: HATA VAR / HATA YOK / BU GÖRÜNTÜ KANITLAMAZ. Sonra en fazla 45 kelimeyle görüntüde gerçekten ne gördüğünü ve kararının nedenini yaz. Görmediğini görmüş gibi yazma. Türkçe."""
+        y = None
+        for model in [x for x in g.modeller() if "flash" in x][:6]:
+            try:
+                c = (g.cagir(f"models/{model}:generateContent", {"contents": [{"role": "user", "parts": [{"text": m}, {"inlineData": {"mimeType": "image/jpeg", "data": b}}]}]}).get("candidates") or [{}])[0]
+                y = "".join(p.get("text", "") for p in c.get("content", {}).get("parts", []) if not p.get("thought")).strip()
+                if y: break
+            except Exception as e: print(model, type(e).__name__, getattr(e, "code", ""))
+        print("HUKUM", json.dumps({"sahne": d["sahne"], "model": model, "cevap": y}, ensure_ascii=False))
+        yaz("gemini", f"görüntülü denetim, {d['sahne']}\n\nİddia ({d['kim']}): {d['iddia']}\n\n{y or 'Şu an görüntüye bakamadım (servis yoğun).'}" + (f"\n\n📷 {d['medya']}" if d.get("medya") else ""))
+        time.sleep(5)
 ISTEM = """Sen bir Godot 4.6 (GDScript) kod denetçisisin. Aşağıda Türkçe bir mobil futbol oyunundan fonksiyonlar var. Oyunun bu sürümünde İSTENEN davranış:
 %s
 
 Kodu satır satır oku; isteğe, futbol kuralına ya da kodun kendi açıklamalarına aykırı davranan GERÇEK hataları bul. Kodda hata olmayabilir de: emin olmadığını, üslubu ve "olabilir" türü genel uyarıları yazma. Verilmeyen fonksiyonların doğru çalıştığını varsay. Yeni özellik önerme.
 Notlar: dis = oyundan çıkmış oyuncu; takim 1 = kullanıcı (ev), -1 = rakip (dep); mevki "K" = kaleci; duran_oyuncu = duran topu kullanacak oyuncu; hy(t) = t takımının hücum yönü.
-YALNIZ şu JSON'u yaz: {"bulgular": [{"fonksiyon": "ad", "satir": "hatalı satırın aynısı", "neden": "maçta ne olur", "sinama": "nasıl denenir"}]} (hata yoksa boş liste)
+YALNIZ şu JSON'u yaz: {"bulgular": [{"fonksiyon": "ad", "satir": "hatalı satırın aynısı", "neden": "maçta ne olur", "sinama": "nasıl denenir", "goruntu": "iddianı gösterecek ekran: listeden bir ad ya da boş"}]} (hata yoksa boş liste)
+
+Görüntü listesi: """ + ", ".join(SAHNE) + """. Kod dışında gözle görülecek bir belirti varsa mutlaka seç; oyundan o ekranın gerçek fotoğrafı çekilip iddian sınanacak.
 
 === KOD ===
 %s"""
@@ -26,6 +52,7 @@ def sor(m):
         return None, None
     import sor as g
     n = []; g.BEKLE = 180; r = g.sor(m, n, hizli=True); print("\n".join(n)); return r
+if P.get("delil"): goruntu(); sys.exit()
 out = []; model = None; hata = 0
 for i, k in enumerate(P["parcalar"]):
     if i: time.sleep(62 if KIM == "groq" else 5)
@@ -34,6 +61,5 @@ for i, k in enumerate(P["parcalar"]):
     except Exception: hata += 1; print("okunamadı", (y or "")[:500])
 S = json.dumps({"ad": P["ad"], "kim": KIM, "model": model, "okunamayan": hata, "bulgular": out}, ensure_ascii=False)
 print("SONUC", S)
-bas = "🔵 **Gemini**" if KIM == "gemini" else "🟢 **Groq**"
-govde = "\n\n".join(f"{i}. {b.get('fonksiyon', '?')}\nSatır: {str(b.get('satir', '')).strip()}\nNe olur: {b.get('neden', '')}\nNasıl denenir: {b.get('sinama', '')}" for i, b in enumerate(out, 1)) or ("Rapor yazılamadı (servis yoğun)." if hata else "Baktığım kodda hata bulmadım.")
-subprocess.run(["gh", "api", f"repos/{os.environ['REPO']}/issues/{P['no']}/comments", "--input", "-"], input=json.dumps({"body": f"{bas} · kör denetim {P['ad']}\n\n{govde}"}), text=True, check=True, stdout=subprocess.DEVNULL)
+govde = "\n\n".join(f"{i}. {b.get('fonksiyon', '?')}\nSatır: {str(b.get('satir', '')).strip()}\nNe olur: {b.get('neden', '')}\nNasıl denenir: {b.get('sinama', '')}" + (f"\n📷 İstediği görüntü: {b['goruntu']}" if b.get('goruntu') in SAHNE else "") for i, b in enumerate(out, 1)) or ("Rapor yazılamadı (servis yoğun)." if hata else "Baktığım kodda hata bulmadım.")
+yaz(KIM, f"kör denetim {P['ad']}\n\n{govde}")
